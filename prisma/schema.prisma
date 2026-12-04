@@ -53,6 +53,7 @@ model User {
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   sessions Session[]
+  plannerCredentials PlannerCredential[]
   createdChecklists Checklist[]
   pushSubscriptions PushSubscription[]
 
@@ -72,6 +73,30 @@ model Session {
   @@index([userId])
   @@index([token])
   @@map("sessions")
+}
+
+enum PlannerCredentialKind {
+  CODE
+  ACCESS
+  REFRESH
+
+  @@map("planner_credential_kind")
+}
+
+model PlannerCredential {
+  hash      String                @id
+  userId    String                @map("user_id") @db.Uuid
+  grantId   String                @map("grant_id") @db.Uuid
+  kind      PlannerCredentialKind
+  scope     String
+  challenge String?
+  usedAt    DateTime?             @map("used_at") @db.Timestamptz(6)
+  expiresAt DateTime              @map("expires_at") @db.Timestamptz(6)
+  user      User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([grantId])
+  @@map("planner_credentials")
 }
 
 // spec-push-notifications: one row per browser (strictly: per Push Service

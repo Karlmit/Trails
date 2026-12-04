@@ -70,7 +70,7 @@ export async function GET(request: NextRequest) {
 
   const tags = await prisma.tag.findMany({
     where: { ownerId, ownerType: ownerType === 'TIMELINE_ENTRY' ? { in: ['TIMELINE_ENTRY', 'IDEA'] } : ownerType },
-    orderBy: { createdAt: 'asc' },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
   return NextResponse.json(tags.map(serializeTag));
 }

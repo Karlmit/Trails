@@ -104,7 +104,7 @@ export async function GET(request: NextRequest) {
           { ownerType: 'TIMELINE_ENTRY', ownerId: { in: visibleEntryIds } },
         ],
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     });
     return NextResponse.json(attachments.map(serializeAttachment));
   }
@@ -121,7 +121,7 @@ export async function GET(request: NextRequest) {
 
   const attachments = await prisma.attachment.findMany({
     where: { ownerType, ownerId },
-    orderBy: { createdAt: 'desc' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
   });
   return NextResponse.json(attachments.map(serializeAttachment));
 }

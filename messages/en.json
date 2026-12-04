@@ -597,7 +597,18 @@
     "filterButton": "Filter",
     "clearFilters": "Clear filters"
   },
+  "plannerConsent": {
+    "title": "Connect Trails to your travel planner",
+    "signedIn": "Signed in as <strong>{username}</strong>.",
+    "description": "Allow the planner to read, create, edit and delete trip content that this Trails account can access.",
+    "allow": "Allow access",
+    "cancel": "Cancel"
+  },
   "settings": {
+    "plannerTitle": "Travel planner",
+    "plannerDescription": "Disconnecting ends access for all planner connections linked to your Trails account.",
+    "plannerDisconnect": "Disconnect planner",
+
     "title": "Settings",
     "languageLabel": "Language",
     "languageDescription": "Choose the language Trails is displayed in.",

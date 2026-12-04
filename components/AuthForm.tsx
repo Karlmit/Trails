@@ -7,9 +7,10 @@ import { useState, type FormEvent } from 'react';
 
 interface AuthFormProps {
   mode: 'login' | 'signup';
+  destination?: string;
 }
 
-export function AuthForm({ mode }: AuthFormProps) {
+export function AuthForm({ mode, destination = '/' }: AuthFormProps) {
   const t = useTranslations('errors');
   const tAuth = useTranslations('auth');
   const router = useRouter();
@@ -41,7 +42,7 @@ export function AuthForm({ mode }: AuthFormProps) {
         return;
       }
 
-      router.push('/');
+      router.push(destination);
       router.refresh();
     } catch {
       setError(tAuth('networkError'));

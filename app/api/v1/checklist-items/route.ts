@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
 
   const items = await prisma.checklistItem.findMany({
     where: { checklistId },
-    orderBy: { createdAt: 'asc' },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
 
   return NextResponse.json(items.map(serializeChecklistItem));

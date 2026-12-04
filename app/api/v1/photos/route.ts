@@ -119,7 +119,7 @@ export async function GET(request: NextRequest) {
           { ownerType: 'TIMELINE_ENTRY', ownerId: { in: visibleEntryIds } },
         ],
       },
-      orderBy: [{ isPrimary: 'desc' }, { createdAt: 'desc' }],
+      orderBy: [{ isPrimary: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
     });
     return NextResponse.json(photos.map(serializePhoto));
   }
@@ -136,7 +136,7 @@ export async function GET(request: NextRequest) {
 
   const photos = await prisma.photo.findMany({
     where: { ownerId, ownerType: ownerType === 'TIMELINE_ENTRY' ? { in: ['TIMELINE_ENTRY', 'IDEA'] } : ownerType },
-    orderBy: [{ isPrimary: 'desc' }, { createdAt: 'desc' }],
+    orderBy: [{ isPrimary: 'desc' }, { createdAt: 'desc' }, { id: 'asc' }],
   });
   return NextResponse.json(photos.map(serializePhoto));
 }

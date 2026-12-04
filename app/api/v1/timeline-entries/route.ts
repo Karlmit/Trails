@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
     // this (see its definition), also used by the Timeline Server
     // Component, so the two read paths can't drift.
     where: { tripId, ...timelineVisibleEntryWhere() },
-    orderBy: { startAt: 'asc' },
+    orderBy: [{ startAt: 'asc' }, { id: 'asc' }],
   });
   return NextResponse.json(entries.map(serializeTimelineEntry));
 }

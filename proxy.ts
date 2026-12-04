@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { SESSION_COOKIE_NAME, validateSession } from '@/lib/session';
 import { prisma } from '@/lib/prisma';
+import { authorizePath, oauthPath, plannerPath } from '@/lib/planner/oauth';
 
 // AD-6/AD-7: this is the architecture's "middleware.ts", explicitly opting
 // into the Node.js runtime (not the Edge default) so it can query
@@ -139,7 +140,19 @@ function bearerToken(request: NextRequest): string | undefined {
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  if (isPublicPath(pathname)) {
+  if (pathname === authorizePath) {
+    const response = NextResponse.next();
+    response.headers.set('Content-Security-Policy', "frame-ancestors 'none'");
+    response.headers.set('Referrer-Policy', 'no-referrer');
+    return response;
+  }
+
+  if (pathname === plannerPath || pathname === oauthPath + '/consent' ||
+      pathname === oauthPath + '/token' || pathname === oauthPath + '/revoke' ||
+      pathname === '/.well-known/oauth-authorization-server' ||
+      pathname === '/.well-known/oauth-protected-resource' ||
+      pathname === '/.well-known/oauth-protected-resource' + plannerPath ||
+      isPublicPath(pathname)) {
     return NextResponse.next();
   }
 

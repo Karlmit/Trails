@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { ZodError } from 'zod';
 import { prisma } from '@/lib/prisma';
-import { getUserFromApiRequest } from '@/lib/auth';
+import { getUserFromApiRequest, isPlannerRequest } from '@/lib/auth';
 import { Errors } from '@/lib/api-errors';
 import { serializeTimelineEntry } from '@/lib/serializers';
 import { isRecordNotFoundError } from '@/lib/db-errors';
@@ -106,6 +106,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   // alongside its own startAt/endAt in this same PATCH -- see the
   // function's own comment) is already the real, correctly-computed
   // instant by the time order/range are checked.
+  if (isPlannerRequest(request) && entryType === 'TRANSPORT') {
+    if (parsed.startAt && parsed.startTimezone === undefined && existing.startTimezone) {
+      parsed.startTimezone = existing.startTimezone;
+    }
+    if (parsed.endAt && parsed.endTimezone === undefined && existing.endTimezone) {
+      parsed.endTimezone = existing.endTimezone;
+    }
+  }
   applyEntryLegTimezonesForUpdate(entryType, parsed);
 
   // Merge-before-checking-order, same pattern as Section/Trip PATCH so a

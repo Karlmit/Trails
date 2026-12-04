@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
 
   const ideas = await prisma.idea.findMany({
     where: { tripId },
-    orderBy: { createdAt: 'asc' },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
 
   // FR-16: filter by Priority/Section/Category/Weather suitability -- an

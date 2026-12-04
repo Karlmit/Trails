@@ -21,6 +21,7 @@
     "@blocknote/react": "^0.54.0",
     "@mantine/core": "^9.5.1",
     "@mantine/hooks": "^9.5.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@prisma/adapter-pg": "^7.9.1",
     "@prisma/client": "7.9.1",
     "@videojs/react": "10.7.0",
@@ -36,7 +37,8 @@
     "react-dom": "19.2.8",
     "web-push": "^3.6.7",
     "yet-another-react-lightbox": "3.33.1",
-    "zod": "3.25.76"
+    "zod": "3.25.76",
+    "zod-to-json-schema": "^3.25.2"
   },
   "devDependencies": {
     "@types/node": "20.19.9",

@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
 
   const items = await prisma.importantInfo.findMany({
     where: { tripId },
-    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
   });
 
   return NextResponse.json(items.map(serializeImportantInfo));

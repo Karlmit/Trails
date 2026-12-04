@@ -597,7 +597,18 @@
     "filterButton": "Filtrera",
     "clearFilters": "Rensa filter"
   },
+  "plannerConsent": {
+    "title": "Anslut Trails till din reseplanerare",
+    "signedIn": "Inloggad som <strong>{username}</strong>.",
+    "description": "Ge reseplaneraren tillgång till att läsa, skapa, ändra och ta bort reseinnehåll som ditt Trails-konto har åtkomst till.",
+    "allow": "Tillåt åtkomst",
+    "cancel": "Avbryt"
+  },
   "settings": {
+    "plannerTitle": "Reseplanerare",
+    "plannerDescription": "Om du kopplar från upphör åtkomsten för alla reseplanerare som är kopplade till ditt Trails-konto.",
+    "plannerDisconnect": "Koppla från reseplaneraren",
+
     "title": "Inställningar",
     "languageLabel": "Språk",
     "languageDescription": "Välj vilket språk Trails ska visas på.",

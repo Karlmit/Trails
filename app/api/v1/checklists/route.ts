@@ -25,8 +25,8 @@ export async function GET(request: NextRequest) {
 
   const checklists = await prisma.checklist.findMany({
     where: { tripId },
-    orderBy: { createdAt: 'asc' },
-    include: { items: { orderBy: { createdAt: 'asc' } } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    include: { items: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
   });
 
   // A private Checklist is only visible to the User who created it (see

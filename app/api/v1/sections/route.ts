@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
 
   const sections = await prisma.section.findMany({
     where: { tripId },
-    orderBy: { startDate: 'asc' },
+    orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
   });
   return NextResponse.json(sections.map(serializeSection));
 }

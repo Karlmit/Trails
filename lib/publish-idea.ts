@@ -24,7 +24,7 @@ interface RouteParams {
 }
 
 // Publish an idea to the timeline using the same ID in both views.
-export async function publishIdea(request: NextRequest, { params }: RouteParams, dateOnly = false) {
+export async function publishIdea(request: NextRequest, { params }: RouteParams, dateOnly = false, createOnly = false) {
   const user = await getUserFromApiRequest(request);
   if (!user) return Errors.unauthorized();
 
@@ -128,6 +128,7 @@ export async function publishIdea(request: NextRequest, { params }: RouteParams,
         expenseCurrency: source.estimatedExpenseCurrency,
       };
       const previous = await tx.timelineEntry.findUnique({ where: { id: ideaId, tripId: source.tripId } });
+      if (createOnly && previous) return { conflict: true };
       if (dateOnly && previous?.endAt) {
         const endAt = new Date(publication.startAt.getTime() + previous.endAt.getTime() - previous.startAt.getTime());
         const rangeError = entryOutsideTripRangeError(trip, publication.startAt, endAt, previous.startTimezone, previous.endTimezone);
@@ -146,6 +147,7 @@ export async function publishIdea(request: NextRequest, { params }: RouteParams,
       });
     });
 
+    if ('conflict' in entry) return Errors.conflict('This Idea is already on the timeline. Edit the existing entry.');
     if ('rangeError' in entry) return Errors.validation(entry.rangeError);
 
     revalidatePath(`/trips/${idea.tripId}/timeline`);

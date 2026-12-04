@@ -40,8 +40,21 @@ export function extractToken(request: NextRequest): string | null {
   return request.cookies.get(SESSION_COOKIE_NAME)?.value ?? null;
 }
 
+// Only internal synthetic requests can be associated with an OAuth identity.
+const plannerUsers = new WeakMap<NextRequest, User>();
+
+export function associatePlannerRequest(request: NextRequest, user: User) {
+  plannerUsers.set(request, user);
+}
+
+export function isPlannerRequest(request: NextRequest) {
+  return plannerUsers.has(request);
+}
+
 /** Resolves the acting User for a Route Handler request, or `null`. */
 export async function getUserFromApiRequest(request: NextRequest): Promise<User | null> {
+  const plannerUser = plannerUsers.get(request);
+  if (plannerUser) return plannerUser;
   const token = extractToken(request);
   const result = await validateSession(token);
   if (result && request.headers.get('authorization')?.toLowerCase().startsWith('bearer ')) {

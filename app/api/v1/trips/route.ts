@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
   const user = await getUserFromApiRequest(request);
   if (!user) return Errors.unauthorized();
 
-  const trips = await prisma.trip.findMany({ orderBy: { startDate: 'asc' } });
+  const trips = await prisma.trip.findMany({ orderBy: [{ startDate: 'asc' }, { id: 'asc' }] });
   return NextResponse.json(trips.map(serializeTrip));
 }
 

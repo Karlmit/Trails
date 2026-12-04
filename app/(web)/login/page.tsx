@@ -2,10 +2,15 @@ import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { AuthForm } from '@/components/AuthForm';
 import { getSessionUser } from '@/lib/auth';
+import { authorizePath } from '@/lib/planner/oauth';
 
-export default async function LoginPage() {
+export default async function LoginPage({ searchParams }: {
+  searchParams: Promise<{ next?: string | string[] }>;
+}) {
+  const { next } = await searchParams;
+  const destination = typeof next === 'string' && next.startsWith(authorizePath + '?') ? next : '/';
   const user = await getSessionUser();
-  if (user) redirect('/');
+  if (user) redirect(destination);
 
   const t = await getTranslations('auth');
 
@@ -14,7 +19,7 @@ export default async function LoginPage() {
       <div style={{ width: '100%', maxWidth: 380 }}>
         <h1>{t('loginTitle')}</h1>
         <p className="text-soft">{t('loginSubtitle')}</p>
-        <AuthForm mode="login" />
+        <AuthForm mode="login" destination={destination} />
       </div>
     </main>
   );

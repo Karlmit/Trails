@@ -81,6 +81,10 @@ permanently the moment that account exists — there's no public registration
 after that. Every other authenticated User has full access to every Trip;
 Trails is built for one trusted household, not multiple isolated accounts.
 
+### ChatGPT travel planner
+
+Trails can expose a trip-planning API to a supported ChatGPT workspace. [Download the shared Project instructions and connection guide](docs/travel-planner.md).
+
 ### Notifications for new blog posts
 
 Readers can ask to be notified whenever a new blog post is published — the
