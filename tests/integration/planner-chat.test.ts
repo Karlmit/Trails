@@ -267,6 +267,92 @@ describe.skipIf(!hasTestDatabase)('shared planner chat', () => {
       .toEqual({ title: 'From itinerary' });
   });
 
+  it('reads an older PDF and saves separate Sunday activities, with visible details for rejected entries', async () => {
+    const { prisma, trip, karl, klara } = await fixture();
+    await prisma.trip.update({ where: { id: trip.id }, data: {
+      startDate: new Date('2026-12-05'), endDate: new Date('2026-12-07'), timezone: 'Asia/Bangkok',
+    } });
+    vi.stubGlobal('fetch', vi.fn(async () => outputText('I can read the itinerary.')));
+    const form = new FormData();
+    form.set('id', randomUUID());
+    form.append('files', new Blob([onePagePdf()], { type: 'application/pdf' }), 'Chiang Mai Weekend.pdf');
+    const pdf = await POST(new NextRequest('https://trails.test/api/v1/trips/' + trip.id + '/planner-chat', {
+      method: 'POST', headers: { authorization: 'Bearer ' + karl.token }, body: form,
+    }), { params: Promise.resolve({ tripId: trip.id }) });
+    expect(pdf.status).toBe(200);
+    await prisma.plannerChatMessage.createMany({
+      data: Array.from({ length: 22 }, (_, index) => ({
+        tripId: trip.id, role: 'ASSISTANT', body: 'Later conversation ' + index, createdAt: new Date(Date.now() + 1000),
+      })),
+    });
+    const attachment = await prisma.plannerChatAttachment.findFirstOrThrow();
+    const market = {
+      entryType: 'ACTIVITY', subtype: 'ACTIVITY', title: 'Sunday Walking Street',
+      locationName: 'Sunday Walking Street', startAt: '2026-12-06 17:00', endAt: '2026-12-06 19:30',
+      locationMapLink: 'https://goo.gl/maps/example', notes: 'From the PDF itinerary',
+    };
+    const recentPhotos = await prisma.plannerChatMessage.create({
+      data: { tripId: trip.id, role: 'USER', body: 'Later shared photos', createdAt: new Date(Date.now() + 2000) },
+    });
+    await prisma.plannerChatAttachment.createMany({
+      data: Array.from({ length: 20 }, (_, position) => ({
+        messageId: recentPhotos.id, filename: 'Photo ' + position + '.png', mimeType: 'image/png',
+        position, bytes: Buffer.from([1]), sizeBytes: 1,
+      })),
+    });
+    vi.stubGlobal('fetch', vi.fn()
+      .mockImplementationOnce(async (_url, init) => {
+        const { input, tools } = JSON.parse(init.body);
+        const context = JSON.parse(input[0].content);
+        expect(context.transcript.flatMap((turn: { attachments?: { id: string }[] }) => turn.attachments ?? [])
+          .some(({ id }: { id: string }) => id === attachment.id)).toBe(false);
+        expect(context.previouslySharedFiles.some(({ id }: { id: string }) => id === attachment.id)).toBe(false);
+        expect(tools.find(({ name }: { name: string }) => name === 'add_timeline_entries').parameters.properties.entries.items)
+          .toBeTruthy();
+        return tool('read_chat_attachment', { filename: 'Chiang Mai Weekend.pdf' });
+      })
+      .mockImplementationOnce(async (_url, init) => {
+        const output = JSON.parse(init.body).input.at(-1).output;
+        expect(output[1].filename).toBe('Chiang Mai Weekend.pdf');
+        return tool('add_timeline_entries', { entries: [
+          market, null,
+          { ...market, title: 'Jing Jai Market', locationName: 'Jing Jai Market',
+            startAt: '2026-12-06 08:00', endAt: '2026-12-06 09:30', subtype: undefined, category: 'ACTIVITY' },
+          { ...market, title: 'Invalid event', subtype: 'INVALID' },
+          { ...market, title: 'Wrong section', sectionId: 'invalid' },
+        ] });
+      })
+      .mockImplementationOnce(async (_url, init) => {
+        const output = JSON.parse(JSON.parse(init.body).input.at(-1).output);
+        expect(output.results).toEqual([
+          expect.objectContaining({ title: 'Sunday Walking Street', applied: true }),
+          expect.objectContaining({ error: expect.stringContaining('object') }),
+          expect.objectContaining({ title: 'Jing Jai Market', applied: true }),
+          expect.objectContaining({ title: 'Invalid event', error: expect.stringContaining('subtype') }),
+          expect.objectContaining({ title: 'Wrong section', error: expect.stringContaining('sectionId') }),
+        ]);
+        return outputText('Two activities added.');
+      }));
+    const response = await request(trip.id, karl.token, {
+      type: 'message', id: randomUUID(), text: 'Add the separate Sunday activities from Chiang Mai Weekend.pdf.',
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ timelineAdded: 2, message: { role: 'USER', author: 'karl' } });
+    expect(await prisma.timelineEntry.findMany({ where: { tripId: trip.id }, orderBy: { startAt: 'asc' } }))
+      .toMatchObject([
+        { title: 'Jing Jai Market', subtype: 'ACTIVITY_OTHER' },
+        { title: 'Sunday Walking Street', subtype: 'ACTIVITY_OTHER' },
+      ]);
+    const read = await (await request(trip.id, klara.token)).json();
+    expect(read.messages.filter(({ role }: { role: string }) => role === 'CHANGE')).toEqual(expect.arrayContaining([
+      expect.objectContaining({ status: 'FAILED', action: expect.objectContaining({
+        failureDetail: expect.stringContaining('subtype'),
+      }) }),
+      expect.objectContaining({ status: 'APPLIED', action: expect.objectContaining({ addedEntryId: expect.any(String) }) }),
+    ]));
+    expect(read.messages.filter(({ status }: { status: string }) => status === 'PENDING')).toEqual([]);
+  });
+
   it('rejects forged multipart posts and unsupported file contents without saving a message', async () => {
     const { prisma, trip, karl } = await fixture();
     const form = new FormData();

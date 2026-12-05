@@ -332,6 +332,8 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
                     </div>
                     <h3>{t.has('operations.' + message.body) ? t('operations.' + message.body) : message.body}</h3>
                     {typeof subject === 'string' && <p className="planner-chat-target">{subject}</p>}
+                    {status === 'FAILED' && message.action?.failureDetail &&
+                      <p className="planner-chat-notice">{message.action.failureDetail}</p>}
                     {compactProposal ? details : fieldList}
                     {status === 'PENDING' ? <div className="planner-chat-actions">
                       <button className="btn btn-primary" type="button" disabled={busy}
@@ -340,8 +342,6 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
                         onClick={() => void submit('dismiss', message.id)}>{t('dismiss')}</button>
                     </div> : <p className="planner-chat-decision">{t('statuses.' + status)}
                       {message.author ? ' · ' + message.author : ''}</p>}
-                    {status === 'FAILED' && message.action?.failureDetail &&
-                      <p className="planner-chat-notice">{message.action.failureDetail}</p>}
                   </> : <>
                     <div className={'planner-chat-message-meta' + (grouped ? ' is-grouped' : '')}>
                       {!grouped && <span className="planner-chat-avatar" aria-hidden="true">{assistant ? '✦' : Array.from(name)[0]?.toLocaleUpperCase(locale)}</span>}

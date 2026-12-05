@@ -118,7 +118,7 @@ export async function prepareChatAction(tripId: string, name: string, input: unk
   if (args.data !== undefined && !data.success) return null;
   if (data.success && (data.data.isPrivate === true || data.data.entryType === 'BLOG_POST')) return null;
   const sectionId = data.success ? data.data.sectionId : undefined;
-  if (sectionId != null && (typeof sectionId !== 'string' || !isUuid(sectionId) ||
+  if (name !== addTimelineEntry && sectionId != null && (typeof sectionId !== 'string' || !isUuid(sectionId) ||
       !await prisma.section.findFirst({ where: { id: sectionId, tripId }, select: { id: true } }))) return null;
 
   if (creates.includes(name)) {
@@ -126,9 +126,14 @@ export async function prepareChatAction(tripId: string, name: string, input: unk
     const fields: Record<string, unknown> = { ...data.data, tripId };
     if (name === addTimelineEntry) {
       // Some existing proposals use the entry type itself as the generic subtype.
-      const { entryType, subtype } = data.data;
+      const { entryType, subtype, category } = data.data;
+      if (typeof category === 'string') {
+        delete fields.category;
+        if (subtype == null) fields.subtype = category;
+      }
+      const selectedSubtype = fields.subtype;
       if ((entryType === 'ACTIVITY' || entryType === 'STAY' || entryType === 'TRANSPORT') &&
-          (subtype == null || subtype === entryType || subtype === 'OTHER')) {
+          (selectedSubtype == null || selectedSubtype === entryType || selectedSubtype === 'OTHER')) {
         fields.subtype = entryType + '_OTHER';
       }
       for (const key of ['startAt', 'endAt'] as const) {

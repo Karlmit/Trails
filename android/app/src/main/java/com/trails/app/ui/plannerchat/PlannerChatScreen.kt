@@ -1,8 +1,16 @@
 package com.trails.app.ui.plannerchat
 
+import android.animation.ValueAnimator
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
@@ -57,11 +65,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -132,6 +142,8 @@ fun PlannerChatScreen(padding: PaddingValues, viewModel: PlannerChatViewModel = 
     val scope = rememberCoroutineScope()
     val latestThreshold = with(LocalDensity.current) { 40.dp.roundToPx() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var followLatest by remember { mutableStateOf(true) }
+    val motion = ValueAnimator.areAnimatorsEnabled()
 
     LaunchedEffect(viewModel, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -141,18 +153,31 @@ fun PlannerChatScreen(padding: PaddingValues, viewModel: PlannerChatViewModel = 
             }
         }
     }
-    LaunchedEffect(state.messages.lastOrNull()?.id) {
-        if (state.messages.isNotEmpty() && list.firstVisibleItemIndex <= 1 &&
-            list.firstVisibleItemScrollOffset < latestThreshold
-        ) list.scrollToItem(0)
+    LaunchedEffect(list, latestThreshold) {
+        snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling) {
+                followLatest = list.firstVisibleItemIndex == 0 &&
+                    list.firstVisibleItemScrollOffset < latestThreshold
+            }
+        }
     }
 
+    val outgoing = state.outgoing?.takeUnless { pending -> state.messages.any { it.id == pending.id } }
+    val conversation = if (outgoing == null) state.messages else state.messages + outgoing
     val thinking = state.messages.takeLast(10).any { message ->
         message.role == "USER" && message.status == "APPLYING" && runCatching {
             Instant.parse(message.createdAt).plusSeconds(70).isAfter(Instant.now())
         }.getOrDefault(false)
     }
-    val reversed = state.messages.asReversed()
+    val activity = when {
+        outgoing != null -> R.string.planner_chat_sending
+        thinking -> R.string.planner_chat_thinking
+        else -> null
+    }
+    LaunchedEffect(conversation.lastOrNull()?.id, activity != null) {
+        if (conversation.isNotEmpty() && followLatest && !list.isScrollInProgress) list.requestScrollToItem(0)
+    }
+    val reversed = conversation.asReversed()
     val pendingCount = reversed.count { it.role == "CHANGE" && it.status == "PENDING" }
 
     Column(
@@ -173,7 +198,7 @@ fun PlannerChatScreen(padding: PaddingValues, viewModel: PlannerChatViewModel = 
                 }
             }
 
-            if (state.messages.isEmpty() && state.enabled == true && !state.loadFailed) {
+            if (conversation.isEmpty() && state.enabled == true && !state.loadFailed) {
                 Column(
                     Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -197,6 +222,15 @@ fun PlannerChatScreen(padding: PaddingValues, viewModel: PlannerChatViewModel = 
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 ) {
+                    if (activity != null) item(key = "planner-activity") {
+                        PlannerActivity(
+                            label = activity,
+                            motion = motion,
+                            modifier = if (motion) Modifier.animateItem(
+                                fadeInSpec = tween(180), placementSpec = null, fadeOutSpec = tween(120),
+                            ) else Modifier,
+                        )
+                    }
                     itemsIndexed(reversed, key = { _, message -> message.id }) { index, message ->
                         val instant = Instant.parse(message.createdAt)
                         val messageDay = date.format(instant)
@@ -206,11 +240,14 @@ fun PlannerChatScreen(padding: PaddingValues, viewModel: PlannerChatViewModel = 
                         val grouped = previousTime != null && !startsDay && message.role == "USER" && previous.role == "USER" &&
                             message.author != null && message.author == previous.author && !instant.isAfter(previousTime.plusSeconds(300))
                         Column(
-                            modifier = Modifier.padding(top = if (grouped || previous == null) 0.dp else 8.dp),
+                            modifier = (if (motion) Modifier.animateItem(
+                                fadeInSpec = tween(220), placementSpec = null, fadeOutSpec = tween(120),
+                            ) else Modifier).padding(top = if (grouped || previous == null) 0.dp else 8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             if (startsDay) ChatDay(messageDay)
-                            PlannerMessage(message, username, clock.format(instant), grouped, state.busy,
+                            PlannerMessage(message, username, clock.format(instant), grouped,
+                                localOutgoing = message.id == outgoing?.id, state.busy,
                                 state.openingFile, viewModel::decide, viewModel::open, viewModel::preview)
                         }
                     }
@@ -229,18 +266,18 @@ fun PlannerChatScreen(padding: PaddingValues, viewModel: PlannerChatViewModel = 
                     if (pendingCount > 0 || awayFromLatest) FlowRow {
                         if (pendingCount > 0) TextButton(onClick = {
                             val index = reversed.indexOfFirst { it.role == "CHANGE" && it.status == "PENDING" }
-                            if (index >= 0) scope.launch { list.scrollToItem(index) }
+                            if (index >= 0) {
+                                followLatest = index == 0 && activity == null
+                                scope.launch { list.scrollToItem(index + if (activity == null) 0 else 1) }
+                            }
                         }) {
                             Text(pluralStringResource(R.plurals.planner_chat_pending, pendingCount, pendingCount))
                         }
                         if (awayFromLatest) TextButton(onClick = {
+                            followLatest = true
                             scope.launch { list.scrollToItem(0) }
                         }) { Text(stringResource(R.string.planner_chat_latest)) }
                     }
-                    if (thinking) Text(
-                        stringResource(R.string.planner_chat_thinking), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        color = TrailsColors.BrandDeep, style = MaterialTheme.typography.labelMedium,
-                    )
                     state.error?.let { error ->
                         val label = stringResource(error)
                         Text(listOfNotNull(label, state.errorDetail).joinToString(" "),
@@ -249,13 +286,14 @@ fun PlannerChatScreen(padding: PaddingValues, viewModel: PlannerChatViewModel = 
                     }
                     ChatComposer(
                         state = state,
-                        thinking = thinking,
+                        thinking = activity != null,
+                        motion = motion,
                         onDraft = viewModel::draft,
                         onAttach = { picker.launch(plannerFileTypes) },
                         onRemove = { viewModel.removeFile(it.uri) },
                         onSend = {
+                            followLatest = true
                             viewModel.send()
-                            scope.launch { if (reversed.isNotEmpty()) list.scrollToItem(0) }
                         },
                     )
                 }
@@ -268,6 +306,7 @@ fun PlannerChatScreen(padding: PaddingValues, viewModel: PlannerChatViewModel = 
 private fun ChatComposer(
     state: PlannerChatState,
     thinking: Boolean,
+    motion: Boolean,
     onDraft: (String) -> Unit,
     onAttach: () -> Unit,
     onRemove: (SelectedPlannerFile) -> Unit,
@@ -276,6 +315,8 @@ private fun ChatComposer(
     val enabled = state.enabled == true && !state.busy
     val canSend = enabled && !thinking && !state.selectingFiles &&
         (state.draft.isNotBlank() || state.files.isNotEmpty())
+    val sending = state.outgoing != null
+    val draft = if (sending) "" else state.draft
     val messageLabel = stringResource(R.string.planner_chat_message)
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -283,8 +324,9 @@ private fun ChatComposer(
         border = BorderStroke(1.dp, PlannerLine),
         color = MaterialTheme.colorScheme.surface,
     ) {
-        Column(Modifier.padding(horizontal = 2.dp)) {
-            if (state.files.isNotEmpty()) Row(
+        Column((if (motion) Modifier.animateContentSize(tween(190), alignment = Alignment.BottomCenter) else Modifier)
+            .padding(horizontal = 2.dp)) {
+            if (!sending && state.files.isNotEmpty()) Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -304,7 +346,7 @@ private fun ChatComposer(
                     Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.planner_chat_attach))
                 }
                 BasicTextField(
-                    value = state.draft,
+                    value = draft,
                     onValueChange = onDraft,
                     modifier = Modifier.weight(1f).semantics { contentDescription = messageLabel },
                     textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
@@ -314,7 +356,7 @@ private fun ChatComposer(
                     decorationBox = { field ->
                         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 12.dp),
                             contentAlignment = Alignment.CenterStart) {
-                            if (state.draft.isEmpty()) Text(
+                            if (draft.isEmpty()) Text(
                                 stringResource(R.string.planner_chat_placeholder),
                                 modifier = Modifier.clearAndSetSemantics { },
                                 maxLines = 1,
@@ -343,6 +385,33 @@ private fun ChatComposer(
 }
 
 @Composable
+private fun PlannerActivity(@StringRes label: Int, motion: Boolean, modifier: Modifier = Modifier) {
+    val pulse = if (motion) rememberInfiniteTransition(label = "Planner activity") else null
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 6.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            repeat(3) { index ->
+                val alpha = pulse?.animateFloat(
+                    initialValue = .45f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        tween(440), RepeatMode.Reverse, StartOffset(index * 125),
+                    ),
+                    label = "Activity dot",
+                )
+                Box(Modifier.size(5.dp).graphicsLayer { this.alpha = alpha?.value ?: 1f }
+                    .background(TrailsColors.BrandDeep, CircleShape))
+            }
+        }
+        Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = TrailsColors.TextSoft)
+    }
+}
+
+@Composable
 private fun ChatDay(label: String) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -366,6 +435,7 @@ private fun PlannerMessage(
     username: String?,
     time: String,
     grouped: Boolean,
+    localOutgoing: Boolean,
     busy: Boolean,
     openingFile: Boolean,
     decide: (String, Boolean) -> Unit,
@@ -377,7 +447,7 @@ private fun PlannerMessage(
         return
     }
     val assistant = message.role == "ASSISTANT"
-    val own = !assistant && username != null && message.author == username
+    val own = !assistant && (localOutgoing || (username != null && message.author == username))
     val name = if (assistant) stringResource(R.string.planner_chat_assistant)
         else message.author ?: stringResource(R.string.planner_chat_traveler)
     val shape = when {
@@ -456,6 +526,16 @@ private fun ChatAttachment(
     open: (PlannerChatAttachment) -> Unit,
     preview: suspend (PlannerChatAttachment) -> File?,
 ) {
+    if (file.id.isEmpty()) {
+        Surface(color = ChatSurface, shape = RoundedCornerShape(10.dp)) {
+            Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Description, contentDescription = null, modifier = Modifier.size(20.dp))
+                Text(file.filename, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        return
+    }
     val image = file.mimeType.startsWith("image/")
     val local by produceState<File?>(null, file.id) { if (image) value = preview(file) }
     val size = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
@@ -558,6 +638,9 @@ private fun ProposalCard(
                 }
             } else null
             subject?.let { Text(it, color = TrailsColors.TextSoft) }
+            if (message.status == "FAILED") message.action?.failureDetail?.let {
+                Text(it, color = TrailsColors.Danger, style = MaterialTheme.typography.bodySmall)
+            }
             ProposalFields(fields, collapsible)
             if (pending) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { decide(message.id, true) }, enabled = !busy) {
@@ -567,9 +650,6 @@ private fun ProposalCard(
                     Text(stringResource(R.string.planner_chat_dismiss))
                 }
             } else message.author?.let { Text(it, color = TrailsColors.TextSoft, style = MaterialTheme.typography.labelSmall) }
-            if (message.status == "FAILED") message.action?.failureDetail?.let {
-                Text(it, color = TrailsColors.Danger, style = MaterialTheme.typography.bodySmall)
-            }
         }
     }
 }

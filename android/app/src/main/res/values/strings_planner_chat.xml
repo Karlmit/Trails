@@ -12,6 +12,7 @@
     <string name="planner_chat_hide_details">Dölj detaljer</string>
     <string name="planner_chat_apply">Godkänn ändring</string>
     <string name="planner_chat_dismiss">Avvisa</string>
+    <string name="planner_chat_sending">Skickar…</string>
     <string name="planner_chat_thinking">Planeraren arbetar…</string>
     <string name="planner_chat_message">Meddelande</string>
     <string name="planner_chat_send">Skicka</string>

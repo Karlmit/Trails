@@ -12,6 +12,7 @@
     <string name="planner_chat_hide_details">Hide details</string>
     <string name="planner_chat_apply">Apply change</string>
     <string name="planner_chat_dismiss">Dismiss</string>
+    <string name="planner_chat_sending">Sending…</string>
     <string name="planner_chat_thinking">The planner is working…</string>
     <string name="planner_chat_message">Message</string>
     <string name="planner_chat_send">Send</string>

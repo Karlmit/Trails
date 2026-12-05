@@ -171,31 +171,49 @@ export async function POST(request: NextRequest, context: Context) {
   });
   if (!submitted) return reply({ error: 'chat_busy' }, 409);
 
+  const sentMessage = {
+    id: submitted.id, role: submitted.role, body: submitted.body, createdAt: submitted.createdAt,
+    author: submitted.author?.username ?? null, attachments: submitted.attachments,
+  };
   let timelineAdded = 0;
+  const failedAdditions = new Map<string, Prisma.PlannerChatMessageCreateManyInput>();
   try {
-    const history = await prisma.plannerChatMessage.findMany({
+    const [history, files] = await Promise.all([prisma.plannerChatMessage.findMany({
       where: { tripId: trip.id, id: { not: submitted.id }, OR: [
         { role: { in: ['USER', 'ASSISTANT'] } },
         { role: 'CHANGE', body: addTimelineEntry, status: 'APPLIED' },
       ] },
       orderBy: [...orderBy], take: 19, include: { author, attachments: chatAttachmentSummary },
-    });
-    const result = await generatePlannerReply(trip, [...history.reverse(), submitted], key, attachments, async (action) => {
+    }), prisma.plannerChatAttachment.findMany({
+      where: { message: { tripId: trip.id, id: { not: submitted.id } } },
+      orderBy: [{ message: { createdAt: 'desc' } }, { position: 'asc' }], take: 20,
+      select: chatAttachmentSummary.select,
+    })]);
+    const result = await generatePlannerReply(trip, [...history.reverse(), submitted], key, attachments, files, async (action) => {
+      const fields = z.record(z.unknown()).parse(action.args.data);
+      const eventKey = JSON.stringify([fields.title, fields.startAt, fields.locationName]);
       const response = await createTimelineEntry(action.args.data, (entry) => ({
         role: 'CHANGE', body: action.name, status: 'APPLIED', authorId: user.id,
         action: { ...action, addedEntryId: entry.id } as Prisma.InputJsonObject,
       }));
       const result: unknown = await response.json();
       if (!response.ok) {
-        return { error: failureDetail(result) ?? 'The timeline entry could not be saved.' };
+        const detail = failureDetail(result) ?? 'The timeline entry could not be saved.';
+        failedAdditions.set(eventKey, {
+          tripId: trip.id, role: 'CHANGE', body: action.name, status: 'FAILED', authorId: user.id,
+          action: { ...action, failureDetail: detail } as Prisma.InputJsonObject,
+        });
+        return { error: detail };
       }
       const entry = createdEntry.parse(result);
+      failedAdditions.delete(eventKey);
       timelineAdded++;
       return { applied: true, entryId: entry.id };
     });
     const records: Prisma.PlannerChatMessageCreateManyInput[] = result.proposals.map((action) => ({
       tripId: trip.id, role: 'CHANGE', body: action.name, status: 'PENDING', action: action as Prisma.InputJsonObject,
     }));
+    records.push(...failedAdditions.values());
     if (result.text) records.unshift({ tripId: trip.id, role: 'ASSISTANT', body: result.text });
     await prisma.$transaction([
       prisma.plannerChatMessage.createMany({
@@ -203,10 +221,13 @@ export async function POST(request: NextRequest, context: Context) {
       }),
       prisma.plannerChatMessage.update({ where: { id: submitted.id }, data: { status: null } }),
     ]);
-    return reply({ ok: true, timelineAdded });
+    return reply({ ok: true, timelineAdded, message: { ...sentMessage, status: null } });
   } catch (error) {
     console.error('Could not generate a planner reply', error instanceof Error ? error.message.split('\n')[0].slice(0, 120) : 'Unknown');
-    await prisma.plannerChatMessage.update({ where: { id: submitted.id }, data: { status: 'FAILED' } });
-    return reply({ error: 'ai_unavailable', timelineAdded }, 502);
+    await prisma.$transaction([
+      prisma.plannerChatMessage.createMany({ data: [...failedAdditions.values()] }),
+      prisma.plannerChatMessage.update({ where: { id: submitted.id }, data: { status: 'FAILED' } }),
+    ]);
+    return reply({ error: 'ai_unavailable', timelineAdded, message: { ...sentMessage, status: 'FAILED' } }, 502);
   }
 }
