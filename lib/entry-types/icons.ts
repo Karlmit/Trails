@@ -27,6 +27,7 @@ const SUBTYPE_ICONS: Record<string, string> = {
   BEACH: '🏖️',
   HIKE: '🥾',
   MUSEUM: '🏛️',
+  MARKET: '🧺',
   SHOPPING: '🛍️',
   NIGHTLIFE: '🍸',
   ACTIVITY_OTHER: '📍',

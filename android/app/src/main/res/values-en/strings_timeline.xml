@@ -44,6 +44,7 @@
     <string name="timeline_subtype_beach">Beach</string>
     <string name="timeline_subtype_hike">Hike</string>
     <string name="timeline_subtype_museum">Museum</string>
+    <string name="timeline_subtype_market">Market</string>
     <string name="timeline_subtype_shopping">Shopping</string>
     <string name="timeline_subtype_nightlife">Nightlife</string>
 

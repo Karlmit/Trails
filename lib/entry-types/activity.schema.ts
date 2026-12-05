@@ -24,6 +24,7 @@ export const ACTIVITY_SUBTYPES = [
   'BEACH',
   'HIKE',
   'MUSEUM',
+  'MARKET',
   'SHOPPING',
   'NIGHTLIFE',
   'ACTIVITY_OTHER',

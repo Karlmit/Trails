@@ -162,6 +162,80 @@ describe.skipIf(!hasTestDatabase)('shared planner chat', () => {
         action: { addedEntryId: expect.any(String) } }]);
   });
 
+  it('rejects a market edit targeting a flight, then adds a separate activity without confirmation', async () => {
+    const { prisma, trip, karl } = await fixture();
+    const flight = await prisma.timelineEntry.create({
+      data: { tripId: trip.id, entryType: 'TRANSPORT', subtype: 'FLIGHT', title: 'Krabi to Chiang Mai',
+        startAt: new Date('2027-01-11T07:00:00Z'), endAt: new Date('2027-01-11T08:30:00Z') },
+    });
+    const data = {
+      subtype: 'MARKET', title: 'Jing Jai Market Visit', locationName: 'Jing Jai Market',
+      startAt: '2027-01-11T08:00:00.000Z', endAt: '2027-01-11T09:30:00.000Z',
+    };
+    vi.stubGlobal('fetch', vi.fn()
+      .mockImplementationOnce(async () => tool('update_timeline_entry', { entryId: flight.id, data }))
+      .mockImplementationOnce(async (_url, init) => {
+        expect(JSON.parse(JSON.parse(init.body).input.at(-1).output).error)
+          .toMatch(/Krabi to Chiang Mai.*TRANSPORT.*add tool/);
+        return tool('update_timeline_entry', { entryId: flight.id, data: {} });
+      })
+      .mockImplementationOnce(async (_url, init) => {
+        expect(JSON.parse(JSON.parse(init.body).input.at(-1).output).error).toContain('at least one field');
+        return tool('add_timeline_entries', { entries: [{ ...data, entryType: 'ACTIVITY' }] });
+      })
+      .mockImplementationOnce(async () => outputText('I changed the flight and added five events.')));
+    const response = await request(trip.id, karl.token, {
+      type: 'message', id: randomUUID(), text: 'Update the timeline with the market visit from the PDF.',
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ timelineAdded: 1 });
+    expect(await prisma.timelineEntry.findUnique({ where: { id: flight.id } })).toEqual(flight);
+    expect(await prisma.timelineEntry.findFirst({ where: { tripId: trip.id, entryType: 'ACTIVITY' } }))
+      .toMatchObject({ title: 'Jing Jai Market Visit', subtype: 'MARKET' });
+    const read = await (await request(trip.id, karl.token)).json();
+    expect(read.messages.filter(({ role }: { role: string }) => role === 'CHANGE'))
+      .toMatchObject([{ body: 'create_timeline_entry', status: 'APPLIED' }]);
+    expect(read.messages.find(({ role }: { role: string }) => role === 'ASSISTANT').body)
+      .toBe('Lade till 1 händelse på tidslinjen: Jing Jai Market Visit.\n\n' +
+        'Trails avvisade en ogiltig ändring av en befintlig händelse på tidslinjen.');
+  });
+
+  it('reports an incompatible old approval clearly and still allows genuine edits to the flight', async () => {
+    const { prisma, trip, karl, klara } = await fixture();
+    const flight = await prisma.timelineEntry.create({
+      data: { tripId: trip.id, entryType: 'TRANSPORT', subtype: 'FLIGHT', title: 'Krabi to Chiang Mai',
+        startAt: new Date('2027-01-11T07:00:00Z'), endAt: new Date('2027-01-11T08:30:00Z') },
+    });
+    const bad = await prisma.plannerChatMessage.create({
+      data: { tripId: trip.id, role: 'CHANGE', body: 'update_timeline_entry', status: 'PENDING',
+        action: { name: 'update_timeline_entry', args: { entryId: flight.id, data: { entryType: 'ACTIVITY',
+          title: 'Jing Jai Market Visit' } }, version: flight.updatedAt.toISOString() } },
+    });
+    const rejected = await request(trip.id, klara.token, { type: 'apply', id: bad.id });
+    expect(rejected.status).toBe(409);
+    expect(await rejected.json()).toMatchObject({ error: 'change_failed', detail: expect.stringContaining('The entry type is fixed') });
+    expect(await prisma.timelineEntry.findUnique({ where: { id: flight.id } })).toEqual(flight);
+
+    vi.stubGlobal('fetch', vi.fn()
+      .mockImplementationOnce(async () => tool('update_timeline_entry', {
+        entryId: flight.id, data: { notes: 'Check in early' },
+      }))
+      .mockImplementationOnce(async () => outputText('<planner_notes>Bring your passport to check in.</planner_notes>')));
+    const reply = await request(trip.id, karl.token, {
+      type: 'message', id: randomUUID(), text: 'Add a check-in note to Krabi to Chiang Mai and tell me what to bring.',
+    });
+    expect(reply.status).toBe(200);
+    const read = await (await request(trip.id, klara.token)).json();
+    expect(read.messages.find(({ role }: { role: string }) => role === 'ASSISTANT').body)
+      .toBe('1 ändring väntar på godkännande.\n\nBring your passport to check in.');
+    const pending = read.messages.find(({ status }: { status: string }) => status === 'PENDING');
+    expect(pending.action.target).toBe(flight.title);
+    expect(await prisma.timelineEntry.findUnique({ where: { id: flight.id } })).toEqual(flight);
+    expect((await request(trip.id, klara.token, { type: 'apply', id: pending.id })).status).toBe(200);
+    expect(await prisma.timelineEntry.findUnique({ where: { id: flight.id } }))
+      .toMatchObject({ title: flight.title, subtype: 'FLIGHT', notes: 'Check in early' });
+  });
+
   it('accepts a legacy generic category and reports why an invalid proposal failed', async () => {
     const { prisma, trip, karl } = await fixture();
     const data = {

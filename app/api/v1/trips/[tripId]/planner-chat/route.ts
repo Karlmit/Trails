@@ -1,4 +1,5 @@
 import type { NextRequest } from 'next/server';
+import { createTranslator } from 'next-intl';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { getUserFromApiRequest } from '@/lib/auth';
@@ -6,7 +7,7 @@ import { prisma } from '@/lib/prisma';
 import { isUuid } from '@/lib/uuid';
 import { createTimelineEntry } from '@/lib/create-timeline-entry';
 import { generatePlannerReply, plannerChatKey } from '@/lib/planner/chat-ai';
-import { addTimelineEntry, chatActionSchema, prepareChatAction, type ChatAction } from '@/lib/planner/chat-tools';
+import { addTimelineEntry, chatActionSchema, editTimelineEntry, prepareChatAction, type ChatAction } from '@/lib/planner/chat-tools';
 import { plannerTools } from '@/lib/planner/tools';
 import { chatAttachmentSummary, chatMultipart } from '@/lib/planner/chat-attachments';
 
@@ -22,7 +23,7 @@ const requestSchema = z.discriminatedUnion('type', [
 const toolFailure = z.object({
   error: z.union([z.object({ message: z.string() }), z.string()]),
 });
-const createdEntry = z.object({ id: z.string().uuid() });
+const createdEntry = z.object({ id: z.string().uuid(), title: z.string() });
 
 function failureDetail(result: unknown) {
   const error = toolFailure.safeParse(result).data?.error;
@@ -132,9 +133,11 @@ export async function POST(request: NextRequest, context: Context) {
       let detail: string | undefined;
       try {
         const proposed = chatActionSchema.parse(message.action);
-        const current = await prepareChatAction(trip.id, proposed.name, proposed.args);
-        if (current && current.version === proposed.version) {
-          const result = await runAction(current);
+        const { action, error } = await prepareChatAction(trip.id, proposed.name, proposed.args);
+        if (!action) {
+          detail = error;
+        } else if (action.version === proposed.version) {
+          const result = await runAction(action);
           success = !result.isError;
           if (!success) detail = failureDetail(result.structuredContent?.result);
         }
@@ -175,8 +178,23 @@ export async function POST(request: NextRequest, context: Context) {
     id: submitted.id, role: submitted.role, body: submitted.body, createdAt: submitted.createdAt,
     author: submitted.author?.username ?? null, attachments: submitted.attachments,
   };
-  let timelineAdded = 0;
+  const addedTitles: string[] = [];
   const failedAdditions = new Map<string, Prisma.PlannerChatMessageCreateManyInput>();
+  async function timelineSummary(pending: number, rejected: boolean, notes?: string) {
+    const { plannerChat } = (await import(`@/messages/${user.locale}.json`)).default;
+    const t = createTranslator({ locale: user.locale, messages: plannerChat });
+    const outcomes = [];
+    if (addedTitles.length) {
+      const titles = new Intl.ListFormat(user.locale).format(addedTitles);
+      outcomes.push(t('timelineSavedSummary', { count: addedTitles.length, titles }));
+    }
+    if (pending) outcomes.push(t('timelinePendingSummary', { count: pending }));
+    if (failedAdditions.size) outcomes.push(t('timelineFailedSummary', { count: failedAdditions.size }));
+    if (rejected) outcomes.push(t('timelineRejectedSummary'));
+    if (notes) outcomes.push(notes);
+    return outcomes.join('\n\n');
+  }
+
   try {
     const [history, files] = await Promise.all([prisma.plannerChatMessage.findMany({
       where: { tripId: trip.id, id: { not: submitted.id }, OR: [
@@ -207,27 +225,38 @@ export async function POST(request: NextRequest, context: Context) {
       }
       const entry = createdEntry.parse(result);
       failedAdditions.delete(eventKey);
-      timelineAdded++;
+      addedTitles.push(entry.title);
       return { applied: true, entryId: entry.id };
     });
     const records: Prisma.PlannerChatMessageCreateManyInput[] = result.proposals.map((action) => ({
       tripId: trip.id, role: 'CHANGE', body: action.name, status: 'PENDING', action: action as Prisma.InputJsonObject,
     }));
     records.push(...failedAdditions.values());
-    if (result.text) records.unshift({ tripId: trip.id, role: 'ASSISTANT', body: result.text });
+    const hasTimelineProposal = result.proposals.some(({ name }) => name === editTimelineEntry || name === 'delete_timeline_entry');
+    const hasTimelineOutcome = addedTitles.length || hasTimelineProposal || failedAdditions.size || result.rejectedTimelineEdit;
+    let text = result.text;
+    if (hasTimelineOutcome) {
+      const notes = result.text.match(/^<planner_notes>([\s\S]*?)<\/planner_notes>$/)?.[1].trim();
+      text = await timelineSummary(result.proposals.length, result.rejectedTimelineEdit, notes);
+    }
+    if (text) records.unshift({ tripId: trip.id, role: 'ASSISTANT', body: text });
     await prisma.$transaction([
       prisma.plannerChatMessage.createMany({
         data: records.map((record, index) => ({ ...record, createdAt: new Date(Date.now() + index) })),
       }),
       prisma.plannerChatMessage.update({ where: { id: submitted.id }, data: { status: null } }),
     ]);
-    return reply({ ok: true, timelineAdded, message: { ...sentMessage, status: null } });
+    return reply({ ok: true, timelineAdded: addedTitles.length, message: { ...sentMessage, status: null } });
   } catch (error) {
     console.error('Could not generate a planner reply', error instanceof Error ? error.message.split('\n')[0].slice(0, 120) : 'Unknown');
+    const records = [...failedAdditions.values()];
+    if (addedTitles.length || failedAdditions.size) {
+      records.push({ tripId: trip.id, role: 'ASSISTANT', body: await timelineSummary(0, false) });
+    }
     await prisma.$transaction([
-      prisma.plannerChatMessage.createMany({ data: [...failedAdditions.values()] }),
+      prisma.plannerChatMessage.createMany({ data: records }),
       prisma.plannerChatMessage.update({ where: { id: submitted.id }, data: { status: 'FAILED' } }),
     ]);
-    return reply({ error: 'ai_unavailable', timelineAdded, message: { ...sentMessage, status: 'FAILED' } }, 502);
+    return reply({ error: 'ai_unavailable', timelineAdded: addedTitles.length, message: { ...sentMessage, status: 'FAILED' } }, 502);
   }
 }

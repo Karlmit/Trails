@@ -333,6 +333,7 @@
       "BEACH": "Strand",
       "HIKE": "Vandring",
       "MUSEUM": "Museum",
+      "MARKET": "Marknad",
       "SHOPPING": "Shopping",
       "NIGHTLIFE": "Nöjesliv",
       "ACTIVITY_OTHER": "Annat"
@@ -635,6 +636,10 @@
       "not_configured": "Serverägaren behöver konfigurera OpenAI för chatten."
     },
     "newReply": "Nytt svar från planeringsassistenten.",
+    "timelineSavedSummary": "{count, plural, one {Lade till # händelse på tidslinjen} other {Lade till # händelser på tidslinjen}}: {titles}.",
+    "timelinePendingSummary": "{count, plural, one {# ändring väntar på godkännande.} other {# ändringar väntar på godkännande.}}",
+    "timelineFailedSummary": "{count, plural, one {# händelse kunde inte sparas.} other {# händelser kunde inte sparas.}} Orsaken visas på korten.",
+    "timelineRejectedSummary": "Trails avvisade en ogiltig ändring av en befintlig händelse på tidslinjen.",
     "timelineAdded": "Tillagd på tidslinjen",
     "loading": "Läser in konversationen…",
     "emptyHeading": "Vad vill ni planera?",

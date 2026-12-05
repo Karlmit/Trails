@@ -333,6 +333,7 @@
       "BEACH": "Beach",
       "HIKE": "Hike",
       "MUSEUM": "Museum",
+      "MARKET": "Market",
       "SHOPPING": "Shopping",
       "NIGHTLIFE": "Nightlife",
       "ACTIVITY_OTHER": "Other"
@@ -635,6 +636,10 @@
       "not_configured": "The server owner needs to configure OpenAI for this chat."
     },
     "newReply": "New reply from the planner.",
+    "timelineSavedSummary": "{count, plural, one {Added # event to the timeline} other {Added # events to the timeline}}: {titles}.",
+    "timelinePendingSummary": "{count, plural, one {# change is waiting for approval.} other {# changes are waiting for approval.}}",
+    "timelineFailedSummary": "{count, plural, one {# event could not be saved.} other {# events could not be saved.}} The cards show the reason.",
+    "timelineRejectedSummary": "Trails rejected an invalid change to an existing timeline entry.",
     "timelineAdded": "Added to timeline",
     "loading": "Loading conversation…",
     "emptyHeading": "What would you like to plan?",

@@ -1,0 +1,1 @@
+ALTER TYPE "entry_subtype" ADD VALUE 'MARKET' BEFORE 'SHOPPING';

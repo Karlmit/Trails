@@ -77,7 +77,7 @@ private val SUBTYPE_ICONS: Map<String, String> = mapOf(
     "FLIGHT" to "✈️", "TRAIN" to "🚆", "FERRY" to "⛴️", "BUS" to "🚌", "CAR" to "🚗",
     "TAXI" to "🚕", "TRANSFER" to "🚐", "TRANSPORT_OTHER" to "🧭",
     "TOUR" to "🗺️", "RESTAURANT" to "🍽️", "ATTRACTION" to "🎡", "EVENT" to "🎉",
-    "BEACH" to "🏖️", "HIKE" to "🥾", "MUSEUM" to "🏛️", "SHOPPING" to "🛍️",
+    "BEACH" to "🏖️", "HIKE" to "🥾", "MUSEUM" to "🏛️", "MARKET" to "🧺", "SHOPPING" to "🛍️",
     "NIGHTLIFE" to "🍸", "ACTIVITY_OTHER" to "📍",
 )
 
@@ -117,6 +117,7 @@ private val SUBTYPE_LABEL_RES: Map<String, Int> = mapOf(
     "BEACH" to R.string.timeline_subtype_beach,
     "HIKE" to R.string.timeline_subtype_hike,
     "MUSEUM" to R.string.timeline_subtype_museum,
+    "MARKET" to R.string.timeline_subtype_market,
     "SHOPPING" to R.string.timeline_subtype_shopping,
     "NIGHTLIFE" to R.string.timeline_subtype_nightlife,
     "ACTIVITY_OTHER" to R.string.timeline_subtype_other,

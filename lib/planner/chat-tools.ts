@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isCreatableEntryType, UPDATE_SCHEMAS } from '@/lib/entry-types';
 import { prisma } from '@/lib/prisma';
 import { isUuid } from '@/lib/uuid';
 import { plannerTools } from './tools';
@@ -11,6 +12,7 @@ const targets = {
   update_checklist_item: 'itemId', delete_checklist_item: 'itemId',
 } as const;
 export const addTimelineEntry = 'create_timeline_entry';
+export const editTimelineEntry = 'update_timeline_entry';
 const creates = [addTimelineEntry, 'create_idea', 'create_section', 'create_checklist'];
 const writeNames = new Set([...creates, ...Object.keys(targets)]);
 const planSections = ['timeline', 'ideas', 'sections', 'checklists'] as const;
@@ -62,7 +64,9 @@ export const chatTools = [
       type: 'function', name, parameters, strict: false,
       description: name === addTimelineEntry
         ? 'Add a shared Stay, Transport, Activity, or Note to the current trip immediately. Use only when the latest traveler explicitly requests the addition. Use local wall-clock times in YYYY-MM-DDTHH:mm format and a valid subtype such as ACTIVITY_OTHER for a generic activity.'
-        : description + ' Propose this change for a traveler to approve.',
+        : name === editTimelineEntry
+          ? 'Propose editing a specific existing shared event the traveler asked to change. Its entry type stays fixed. Use an add tool for a separate event, even if another event is on the same day.'
+          : description + ' Propose this change for a traveler to approve.',
     };
   }),
 ];
@@ -110,19 +114,20 @@ export async function readTripPlan(tripId: string, raw: unknown) {
   return { items: records.slice(0, pageSize), nextOffset: records.length > pageSize ? offset + pageSize : null };
 }
 
-export async function prepareChatAction(tripId: string, name: string, input: unknown): Promise<ChatAction | null> {
+export async function prepareChatAction(tripId: string, name: string, input: unknown): Promise<{ action: ChatAction; error?: never } | { action?: never; error: string }> {
+  const unavailable = { error: 'The record or operation is unavailable in this trip’s shared chat.' };
   const parsed = z.record(z.unknown()).safeParse(input);
-  if (!writeNames.has(name) || !parsed.success) return null;
+  if (!writeNames.has(name) || !parsed.success) return unavailable;
   const args = parsed.data;
   const data = z.record(z.unknown()).safeParse(args.data);
-  if (args.data !== undefined && !data.success) return null;
-  if (data.success && (data.data.isPrivate === true || data.data.entryType === 'BLOG_POST')) return null;
+  if (args.data !== undefined && !data.success) return unavailable;
+  if (data.success && (data.data.isPrivate === true || data.data.entryType === 'BLOG_POST')) return unavailable;
   const sectionId = data.success ? data.data.sectionId : undefined;
   if (name !== addTimelineEntry && sectionId != null && (typeof sectionId !== 'string' || !isUuid(sectionId) ||
-      !await prisma.section.findFirst({ where: { id: sectionId, tripId }, select: { id: true } }))) return null;
+      !await prisma.section.findFirst({ where: { id: sectionId, tripId }, select: { id: true } }))) return unavailable;
 
   if (creates.includes(name)) {
-    if (!data.success) return null;
+    if (!data.success) return unavailable;
     const fields: Record<string, unknown> = { ...data.data, tripId };
     if (name === addTimelineEntry) {
       // Some existing proposals use the entry type itself as the generic subtype.
@@ -143,18 +148,19 @@ export async function prepareChatAction(tripId: string, name: string, input: unk
         }
       }
     }
-    return { name, args: { ...args, data: fields } };
+    return { action: { name, args: { ...args, data: fields } } };
   }
 
   const key = targets[name as keyof typeof targets];
   const id = name === "create_checklist_item" && data.success ? data.data.checklistId : args[key];
-  if (typeof id !== 'string' || !isUuid(id)) return null;
+  if (typeof id !== 'string' || !isUuid(id)) return unavailable;
 
   const select = { title: true, updatedAt: true };
   const where = { id, tripId };
   const record =
     key === 'entryId' ? await prisma.timelineEntry.findFirst({
-      where: { ...where, isPrivate: false, entryType: { not: 'BLOG_POST' } }, select,
+      where: { ...where, isPrivate: false, entryType: { not: 'BLOG_POST' } },
+      select: { ...select, entryType: true },
     }) :
     key === 'ideaId' ? await prisma.idea.findFirst({ where, select }) :
     key === 'sectionId' ? await prisma.section.findFirst({ where, select: { name: true, updatedAt: true } }) :
@@ -162,7 +168,24 @@ export async function prepareChatAction(tripId: string, name: string, input: unk
     await prisma.checklistItem.findFirst({
       where: { id, checklist: { tripId, isPrivate: false } }, select: { text: true, updatedAt: true },
     });
-  if (!record) return null;
-  return { name, args, version: record.updatedAt.toISOString(),
-    target: 'title' in record ? record.title : 'name' in record ? record.name : record.text };
+  if (!record) return unavailable;
+  if (name === editTimelineEntry && 'entryType' in record && typeof record.entryType === 'string' &&
+      'title' in record && isCreatableEntryType(record.entryType)) {
+    if (!data.success) return { error: 'Provide the fields to change on the existing timeline entry.' };
+    const { entryType, tripId: _tripId, ...patch } = data.data;
+    if (Object.keys(patch).length === 0 && (entryType === undefined || entryType === record.entryType)) {
+      return { error: 'Provide at least one field to change on the existing timeline entry.' };
+    }
+    const valid = UPDATE_SCHEMAS[record.entryType].safeParse(patch);
+    const reason = entryType !== undefined && entryType !== record.entryType
+      ? 'The entry type is fixed.'
+      : valid.success ? null : valid.error.issues[0]?.message ?? 'Invalid timeline fields.';
+    if (reason) {
+      return {
+        error: `“${record.title}” is an existing ${record.entryType} entry. ${reason} Use an add tool for a separate event.`,
+      };
+    }
+  }
+  return { action: { name, args, version: record.updatedAt.toISOString(),
+    target: 'title' in record ? record.title : 'name' in record ? record.name : record.text } };
 }

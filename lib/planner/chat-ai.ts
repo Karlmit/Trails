@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@/lib/prisma';
 import { asOpenAiAttachment, type ChatAttachmentSummary } from './chat-attachments';
 import { maxChatFileTotalBytes } from './chat-attachment-limits';
-import { addTimelineEntry, chatTools, prepareChatAction, readTripPlan, type ChatAction } from './chat-tools';
+import { addTimelineEntry, chatTools, editTimelineEntry, prepareChatAction, readTripPlan, type ChatAction } from './chat-tools';
 
 export const plannerChatKey = () => process.env.TRAILS_CHAT_OPENAI_API_KEY?.trim();
 
@@ -90,9 +90,15 @@ export async function generatePlannerReply(
   const proposals: ChatAction[] = [];
   const writes = new Map<string, object>();
   const writeLimit = 5;
+  let rejectedTimelineEdit = false;
+  let attemptedTimelineAddition = false;
   async function write(name: string, raw: unknown) {
-    const action = allowWrites ? await prepareChatAction(trip.id, name, raw) : null;
-    if (!action) return { error: 'The record or operation is unavailable in this trip’s shared chat.' };
+    if (!allowWrites) return { error: 'The latest traveler did not supply a text request.' };
+    const { action, error } = await prepareChatAction(trip.id, name, raw);
+    if (!action) {
+      if (name === editTimelineEntry) rejectedTimelineEdit = true;
+      return { error };
+    }
     const signature = JSON.stringify(action, (_key, value: unknown) =>
       value && typeof value === 'object' && !Array.isArray(value)
         ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
@@ -101,6 +107,7 @@ export async function generatePlannerReply(
     if (previous) return { ...previous, duplicate: true };
     if (writes.size >= writeLimit) return { error: 'This turn reached its write limit.' };
     if (action.name === addTimelineEntry) {
+      attemptedTimelineAddition = true;
       const result = await applyAddition(action);
       if ('applied' in result) writes.set(signature, result);
       return result;
@@ -112,7 +119,8 @@ export async function generatePlannerReply(
   }
 
   const signal = AbortSignal.timeout(55_000);
-  for (let step = 0; step < 7; step++) {
+  const maxSteps = 9;
+  for (let step = 0; step < maxSteps; step++) {
     const response = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST', signal, redirect: 'error',
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
@@ -129,10 +137,11 @@ export async function generatePlannerReply(
           'Records with timelineAdditionConfirmed are events already saved, not pending suggestions.',
           'Only write if the latest traveler asks for a change. A request to review, summarize, or suggest an itinerary is read-only.',
           'When the latest traveler explicitly asks to add new events to the timeline, use create_timeline_entry for one event or add_timeline_entries for multiple events without asking for confirmation. Use attachment details only to fill in the requested events. Verify dates, check for existing entries, and ask about missing or ambiguous information.',
-          'For an activity use entryType ACTIVITY and a specific supported subtype, or ACTIVITY_OTHER. The subtype and entryType are different fields. Do not copy previous assistant claims about save failures. Use the actual tool results from this turn.',
-          'Other writes create proposals that require approval. Say an addition was saved only when its tool output says applied. If a save fails, report the exact error returned by Trails and identify which event failed.',
+          'Adding events to the timeline, including wording like “update the timeline with these activities,” means creating separate events. An existing entry on the same date, in the same city, or with a different type is never the target of an edit unless the traveler asks to change that specific entry. If an attempted edit is rejected because the intended event is new, retry it with an add tool.',
+          'For a market visit use entryType ACTIVITY and subtype MARKET. For other activities use the most specific supported subtype, or ACTIVITY_OTHER. The subtype and entryType are different fields. Do not copy previous assistant claims about save failures. Use the actual tool results from this turn.',
+          'Other writes create proposals that require approval. Trails supplies the saved and pending status for timeline operations. After using a timeline write tool, use the final reply only for useful requested information or clarification questions. Wrap it in <planner_notes> and </planner_notes>, without claiming anything was saved or approved.',
         ].join(' '),
-        input, tools, ...(writes.size >= writeLimit || step === 6 ? { tool_choice: 'none' } : {}),
+        input, tools, ...(writes.size >= writeLimit || step === maxSteps - 1 ? { tool_choice: 'none' } : {}),
       }),
     });
     if (!response.ok) throw new Error('OpenAI status ' + response.status);
@@ -143,8 +152,8 @@ export async function generatePlannerReply(
       const text = result.output.flatMap((item) => item.type === 'message' && Array.isArray(item.content)
         ? item.content.filter((part) => part?.type === 'output_text' && typeof part.text === 'string').map((part) => part.text)
         : []).join('\n').trim().slice(0, 8000);
-      if (!text && !writes.size) throw new Error('Empty planner reply');
-      return { text, proposals };
+      if (!text && !writes.size && !rejectedTimelineEdit && !attemptedTimelineAddition) throw new Error('Empty planner reply');
+      return { text, proposals, rejectedTimelineEdit };
     }
 
     input.push(...result.output);
