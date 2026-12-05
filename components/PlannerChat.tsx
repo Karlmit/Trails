@@ -260,7 +260,6 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
           {!messages.length && enabled === null && !loadError &&
             <p role="status" className="planner-chat-loading">{t('loading')}</p>}
           {!messages.length && enabled === true && !loadError && <div className="planner-chat-empty">
-            <span className="planner-chat-empty-mark" aria-hidden="true">✦</span>
             <h3>{t('emptyHeading')}</h3>
             <p>{t('description')}</p>
             <div className="planner-chat-starters">

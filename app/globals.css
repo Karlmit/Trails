@@ -2541,7 +2541,7 @@ body.has-notify-bar .page:has(.fab) {
   background: var(--color-brand-deep);
   color: white;
 }
-.planner-chat-emblem, .planner-chat-empty-mark {
+.planner-chat-emblem {
   display: grid;
   place-items: center;
   flex: none;
@@ -2576,7 +2576,6 @@ body.has-notify-bar .page:has(.fab) {
   padding: 15px clamp(12px, 4vw, 32px);
 }
 .planner-chat-empty { max-width: 560px; margin: clamp(4px, 3vh, 35px) auto; }
-.planner-chat-empty-mark { width: 36px; height: 36px; }
 .planner-chat-empty h3 { margin: 12px 0 2px; color: var(--color-brand-deep); font-size: clamp(1.13rem, 3vw, 1.55rem); }
 .planner-chat-empty p, .planner-chat-loading { color: var(--color-text-soft); font-size: .9rem; }
 .planner-chat-starters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
@@ -2793,7 +2792,7 @@ body.has-notify-bar .page:has(.fab) {
   .planner-chat-panel { border-radius: 17px; }
   .planner-chat-message { max-width: 94%; }
   .planner-chat-change { max-width: 100%; }
-  .planner-chat-history { min-block-size: 235px; }
+  .planner-chat-history { block-size: clamp(170px, calc(100dvh - 435px), 510px); }
 }
 
 .planner-chat-visually-hidden {
