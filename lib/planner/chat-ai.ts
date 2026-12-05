@@ -30,6 +30,11 @@ const readAttachment = {
   },
 };
 
+const timelineParameters = chatTools.find(({ name }) => name === addTimelineEntry)?.parameters.properties;
+if (!timelineParameters || !('data' in timelineParameters)) {
+  throw new Error('Missing timeline entry tool schema');
+}
+
 const batchTimeline = {
   type: 'function', name: 'add_timeline_entries', strict: false,
   description: 'Add several requested events to the shared timeline. Each entry is validated and saved separately.',
@@ -38,7 +43,7 @@ const batchTimeline = {
     properties: {
       entries: {
         type: 'array', minItems: 1, maxItems: 5,
-        items: chatTools.find(({ name }) => name === addTimelineEntry)!.parameters.properties?.data,
+        items: timelineParameters.data,
       },
     },
   },
