@@ -2749,6 +2749,15 @@ body.has-notify-bar .page:has(.fab) {
 }
 .planner-chat-shortcuts { display: flex; flex-wrap: wrap; gap: 0 12px; }
 .planner-chat-shortcuts .planner-chat-link { min-height: 34px; font-size: .82rem; }
+.planner-chat-calendar {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  max-width: 100%;
+  color: var(--color-brand-deep);
+  font-size: .82rem;
+  overflow-wrap: anywhere;
+}
 .planner-chat-compose {
   display: grid;
   padding: 2px 4px;

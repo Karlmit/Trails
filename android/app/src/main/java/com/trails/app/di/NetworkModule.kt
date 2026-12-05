@@ -20,7 +20,7 @@ import javax.inject.Singleton
 // Points at the real trails.jabba.se deployment (reachable over HTTPS). A
 // Phase 5 settings screen makes this user-configurable at runtime instead of
 // a hardcoded build-time constant.
-private const val BASE_URL = "https://trails.jabba.se/"
+internal const val BASE_URL = "https://trails.jabba.se/"
 
 @Module
 @InstallIn(SingletonComponent::class)

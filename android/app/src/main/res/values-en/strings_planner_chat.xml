@@ -28,6 +28,11 @@
     <string name="planner_chat_field_text">Text</string>
     <string name="planner_chat_field_start">Start</string>
     <string name="planner_chat_field_end">End</string>
+    <string name="planner_chat_calendar_settings">Google Calendar settings</string>
+    <string name="planner_chat_calendar_connected">Google Calendar · %1$s</string>
+    <string name="planner_chat_op_create_google_calendar_event">Add to Google Calendar</string>
+    <string name="planner_chat_op_update_google_calendar_event">Edit Google Calendar event</string>
+    <string name="planner_chat_op_delete_google_calendar_event">Remove Google Calendar event</string>
     <string name="planner_chat_op_create_timeline_entry">Add timeline entry</string>
     <string name="planner_chat_op_update_timeline_entry">Edit timeline entry</string>
     <string name="planner_chat_op_delete_timeline_entry">Remove timeline entry</string>

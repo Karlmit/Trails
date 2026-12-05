@@ -9,6 +9,14 @@ data class PlannerChatPage(
     val hasEarlier: Boolean = false,
     val enabled: Boolean,
     val changes: List<PlannerChatChange> = emptyList(),
+    val calendar: PlannerCalendarStatus? = null,
+)
+
+@Serializable
+data class PlannerCalendarStatus(
+    val configured: Boolean = false,
+    val calendarName: String? = null,
+    val canManage: Boolean = false,
 )
 
 @Serializable

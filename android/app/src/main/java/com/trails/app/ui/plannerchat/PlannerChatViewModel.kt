@@ -8,8 +8,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.trails.app.R
 import com.trails.app.auth.AuthRepository
+import com.trails.app.di.BASE_URL
 import com.trails.app.network.TrailsApiService
 import com.trails.app.network.PlannerChatTimeout
+import com.trails.app.network.dto.PlannerCalendarStatus
 import com.trails.app.network.dto.PlannerChatAttachment
 import com.trails.app.network.dto.PlannerChatMessage
 import com.trails.app.network.dto.PlannerChatRequest
@@ -47,6 +49,7 @@ import kotlinx.serialization.json.jsonObject
 data class PlannerChatState(
     val messages: List<PlannerChatMessage> = emptyList(),
     val enabled: Boolean? = null,
+    val calendar: PlannerCalendarStatus? = null,
     val hasEarlier: Boolean = false,
     val busy: Boolean = false,
     val outgoing: PlannerChatMessage? = null,
@@ -71,6 +74,7 @@ class PlannerChatViewModel @Inject constructor(
 ) : ViewModel() {
     private val tripId: String = checkNotNull(savedState["tripId"])
     val username = authRepository.username
+    val calendarSettingsUrl = "${BASE_URL}trips/$tripId/planner-chat/calendar"
     private val _state = MutableStateFlow(PlannerChatState(draft = savedState["plannerDraft"] ?: ""))
     private val downloads = ConcurrentHashMap<String, Mutex>()
     private val previewSlots = Semaphore(2)
@@ -138,6 +142,7 @@ class PlannerChatViewModel @Inject constructor(
                     error = if (accepted) null else current.error,
                     errorDetail = if (accepted) null else current.errorDetail,
                     enabled = page.enabled,
+                    calendar = page.calendar,
                     hasEarlier = if (current.messages.isEmpty()) page.hasEarlier else current.hasEarlier,
                     loadFailed = false,
                 )

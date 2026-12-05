@@ -34,6 +34,15 @@ describe.skipIf(!hasTestDatabase)('proxy (AD-6/AD-7 auth gate)', () => {
     expect(res.headers.get('location')).toBe('http://localhost/login');
   });
 
+  it('keeps the calendar settings destination when Android opens a browser without a Trails session', async () => {
+    await testPrisma().user.create({ data: { username: 'sara', passwordHash: 'irrelevant' } });
+    const path = '/trips/c49c2b9c-9a65-45f6-a6df-739392306e49/planner-chat/calendar';
+    const response = await proxy(requestFor(path));
+    const redirect = new URL(response.headers.get('location')!);
+    expect(redirect.pathname).toBe('/login');
+    expect(redirect.searchParams.get('next')).toBe(path);
+  });
+
   it('redirects an unauthenticated request for a protected page to /signup on a zero-User instance', async () => {
     const res = await proxy(requestFor('/trips'));
     expect(res.status).toBe(307);

@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -134,6 +135,7 @@ fun PlannerChatScreen(padding: PaddingValues, viewModel: PlannerChatViewModel = 
     val state by viewModel.state.collectAsState()
     val username by viewModel.username.collectAsState(initial = null)
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
     val locale = context.resources.configuration.locales[0]
     val date = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).withZone(ZoneId.systemDefault()) }
     val clock = remember(locale) { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withZone(ZoneId.systemDefault()) }
@@ -263,7 +265,19 @@ fun PlannerChatScreen(padding: PaddingValues, viewModel: PlannerChatViewModel = 
                 Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)) {
                     val awayFromLatest = list.firstVisibleItemIndex > 0 ||
                         list.firstVisibleItemScrollOffset >= latestThreshold
-                    if (pendingCount > 0 || awayFromLatest) FlowRow {
+                    val calendar = state.calendar
+                    val canManageCalendar = calendar?.configured == true && calendar.canManage
+                    val calendarName = calendar?.calendarName
+                    if (pendingCount > 0 || awayFromLatest || canManageCalendar || calendarName != null) FlowRow {
+                        if (canManageCalendar) TextButton(onClick = { uriHandler.openUri(viewModel.calendarSettingsUrl) }) {
+                            Text(calendarName?.let { stringResource(R.string.planner_chat_calendar_connected, it) }
+                                ?: stringResource(R.string.planner_chat_calendar_settings),
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else if (calendarName != null) {
+                            Text(stringResource(R.string.planner_chat_calendar_connected, calendarName),
+                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         if (pendingCount > 0) TextButton(onClick = {
                             val index = reversed.indexOfFirst { it.role == "CHANGE" && it.status == "PENDING" }
                             if (index >= 0) {
@@ -673,6 +687,9 @@ private fun ProposalFields(fields: Map<String, JsonElement>, collapsible: Boolea
 
 @StringRes
 private fun operationLabel(operation: String): Int = when (operation) {
+    "create_google_calendar_event" -> R.string.planner_chat_op_create_google_calendar_event
+    "update_google_calendar_event" -> R.string.planner_chat_op_update_google_calendar_event
+    "delete_google_calendar_event" -> R.string.planner_chat_op_delete_google_calendar_event
     "create_timeline_entry" -> R.string.planner_chat_op_create_timeline_entry
     "update_timeline_entry" -> R.string.planner_chat_op_update_timeline_entry
     "delete_timeline_entry" -> R.string.planner_chat_op_delete_timeline_entry
@@ -693,6 +710,13 @@ private fun operationLabel(operation: String): Int = when (operation) {
 
 @Composable
 private fun proposalValue(field: String, value: JsonElement): String {
+    if ((field == "start" || field == "end") && value is JsonObject) {
+        (value["date"] as? JsonPrimitive)?.content?.let { return it }
+        (value["dateTime"] as? JsonPrimitive)?.content?.let { date ->
+            val zone = (value["timeZone"] as? JsonPrimitive)?.content
+            return listOfNotNull(date.replace('T', ' '), zone).joinToString(" · ")
+        }
+    }
     if (value is JsonNull) return stringResource(R.string.planner_chat_cleared)
     if (value !is JsonPrimitive) return value.toString()
     val content = value.content
@@ -734,12 +758,12 @@ private fun fieldLabel(field: String): Int? = when (field) {
     "checked" -> R.string.planner_chat_checked
     "category" -> R.string.planner_chat_category
     "description" -> R.string.planner_chat_description_field
-    "locationName" -> R.string.planner_chat_location_name
+    "location", "locationName" -> R.string.planner_chat_location_name
     "locationAddress" -> R.string.planner_chat_location_address
     "startTimezone" -> R.string.planner_chat_start_timezone
     "endTimezone" -> R.string.planner_chat_end_timezone
     "note" -> R.string.planner_chat_note
-    "startAt", "startDate" -> R.string.planner_chat_field_start
-    "endAt", "endDate" -> R.string.planner_chat_field_end
+    "start", "startAt", "startDate" -> R.string.planner_chat_field_start
+    "end", "endAt", "endDate" -> R.string.planner_chat_field_end
     else -> null
 }

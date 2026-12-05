@@ -5,6 +5,12 @@ import { z } from 'zod';
 import { getUserFromApiRequest } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { isUuid } from '@/lib/uuid';
+import { getTripGoogleCalendarStatus, openTripGoogleCalendar } from '@/lib/google-calendar';
+import {
+  addCalendarEvent, ambiguousCalendarTime, applyGoogleCalendarChange, calendarFieldsFromTimeline, calendarUnavailable, createGoogleEvent,
+  googleRequestFailed, isGoogleCalendarProposal, limitGoogleCalendarRequests, listGoogleCalendar, parseCalendarAddition,
+  prepareGoogleCalendarChange, type CalendarOutcome,
+} from '@/lib/planner/google-calendar-tools';
 import { createTimelineEntry } from '@/lib/create-timeline-entry';
 import { generatePlannerReply, plannerChatKey } from '@/lib/planner/chat-ai';
 import { addTimelineEntry, chatActionSchema, editTimelineEntry, prepareChatAction, type ChatAction } from '@/lib/planner/chat-tools';
@@ -61,8 +67,10 @@ export async function GET(request: NextRequest, context: Context) {
     ...(cursor ? { cursor, skip: 1 } : {}),
     include: { author, attachments: chatAttachmentSummary },
   });
+  const calendar = await getTripGoogleCalendarStatus(tripId);
   return reply({
     enabled: !!plannerChatKey(),
+    calendar: { ...calendar, canManage: access.user.role === 'ADMIN' },
     messages: recent.slice(0, 60).reverse().map(({ id, role, body, action, status, author, createdAt, attachments }) => ({
       id, role, body, action, status, author: author?.username ?? null, createdAt, attachments,
     })),
@@ -133,13 +141,21 @@ export async function POST(request: NextRequest, context: Context) {
       let detail: string | undefined;
       try {
         const proposed = chatActionSchema.parse(message.action);
-        const { action, error } = await prepareChatAction(trip.id, proposed.name, proposed.args);
-        if (!action) {
-          detail = error;
-        } else if (action.version === proposed.version) {
-          const result = await runAction(action);
-          success = !result.isError;
-          if (!success) detail = failureDetail(result.structuredContent?.result);
+        if (isGoogleCalendarProposal(proposed.name)) {
+          const calendar = await openTripGoogleCalendar(trip.id);
+          const outcome = calendar ? await applyGoogleCalendarChange(limitGoogleCalendarRequests(calendar), proposed, trip.timezone).catch(() => ({ error: googleRequestFailed }))
+            : { error: calendarUnavailable };
+          success = 'applied' in outcome;
+          if (!success) detail = outcome.error;
+        } else {
+          const { action, error } = await prepareChatAction(trip.id, proposed.name, proposed.args);
+          if (!action) {
+            detail = error;
+          } else if (action.version === proposed.version) {
+            const result = await runAction(action);
+            success = !result.isError;
+            if (!success) detail = failureDetail(result.structuredContent?.result);
+          }
         }
       } catch (error) {
         console.error('Could not apply a planner chat change', error instanceof Error ? error.name : 'Unknown');
@@ -151,7 +167,7 @@ export async function POST(request: NextRequest, context: Context) {
         where: { id: message.id }, data: { status: success ? 'APPLIED' : 'FAILED', ...failure },
       });
       return success ? reply({ ok: true }) : reply({ error: 'change_failed', detail }, 409);
-    }, { timeout: 15_000 });
+    }, { timeout: 30_000 });
   }
 
   const key = plannerChatKey();
@@ -180,6 +196,9 @@ export async function POST(request: NextRequest, context: Context) {
   };
   const addedTitles: string[] = [];
   const failedAdditions = new Map<string, Prisma.PlannerChatMessageCreateManyInput>();
+  const calendarRecords = new Map<string, {
+    outcome: CalendarOutcome; record: Prisma.PlannerChatMessageCreateManyInput;
+  }>();
   async function timelineSummary(pending: number, rejected: boolean, notes?: string) {
     const { plannerChat } = (await import(`@/messages/${user.locale}.json`)).default;
     const t = createTranslator({ locale: user.locale, messages: plannerChat });
@@ -188,6 +207,13 @@ export async function POST(request: NextRequest, context: Context) {
       const titles = new Intl.ListFormat(user.locale).format(addedTitles);
       outcomes.push(t('timelineSavedSummary', { count: addedTitles.length, titles }));
     }
+    const calendarOutcomes = [...calendarRecords.values()].map(({ outcome }) => outcome);
+    const onCalendar = calendarOutcomes.flatMap((outcome) => 'applied' in outcome ? [outcome.title] : []);
+    const calendarFailures = calendarOutcomes.length - onCalendar.length;
+    if (onCalendar.length) outcomes.push(t('calendarSavedSummary', {
+      titles: new Intl.ListFormat(user.locale).format(onCalendar),
+    }));
+    if (calendarFailures) outcomes.push(t('calendarFailedSummary', { count: calendarFailures }));
     if (pending) outcomes.push(t('timelinePendingSummary', { count: pending }));
     if (failedAdditions.size) outcomes.push(t('timelineFailedSummary', { count: failedAdditions.size }));
     if (rejected) outcomes.push(t('timelineRejectedSummary'));
@@ -196,7 +222,7 @@ export async function POST(request: NextRequest, context: Context) {
   }
 
   try {
-    const [history, files] = await Promise.all([prisma.plannerChatMessage.findMany({
+    const [history, files, calendarConnection] = await Promise.all([prisma.plannerChatMessage.findMany({
       where: { tripId: trip.id, id: { not: submitted.id }, OR: [
         { role: { in: ['USER', 'ASSISTANT'] } },
         { role: 'CHANGE', body: addTimelineEntry, status: 'APPLIED' },
@@ -206,7 +232,42 @@ export async function POST(request: NextRequest, context: Context) {
       where: { message: { tripId: trip.id, id: { not: submitted.id } } },
       orderBy: [{ message: { createdAt: 'desc' } }, { position: 'asc' }], take: 20,
       select: chatAttachmentSummary.select,
-    })]);
+    }), openTripGoogleCalendar(trip.id).catch(() => null)]);
+    const calendar = calendarConnection && limitGoogleCalendarRequests(calendarConnection);
+    async function addToCalendar(raw: unknown): Promise<CalendarOutcome> {
+      const input = parseCalendarAddition(raw);
+      if (!input) return { error: 'Provide complete Google Calendar dates or a Trails timeline entry ID.' };
+      const entry = input.timelineEntryId ? await prisma.timelineEntry.findFirst({
+        where: { id: input.timelineEntryId, tripId: trip.id, isPrivate: false, entryType: { not: 'BLOG_POST' } },
+        select: { id: true, title: true, entryType: true, startAt: true, endAt: true,
+          startTimezone: true, endTimezone: true, locationName: true },
+      }) : null;
+      if (!entry && !input.data) return { error: 'That shared timeline entry is unavailable in this trip.' };
+      let data = input.data;
+      if (entry) {
+        try { data = calendarFieldsFromTimeline(entry, trip.timezone); }
+        catch (error) { if (!(error instanceof RangeError)) throw error; }
+      }
+      const key = entry ? `trails-entry:${entry.id}`
+        : `trails-chat:${JSON.stringify([data?.title, data?.start, data?.end, data?.location])}`;
+      const previous = calendarRecords.get(key)?.outcome;
+      if (previous && 'applied' in previous) return previous;
+      const outcome = !data ? { error: ambiguousCalendarTime } : calendar
+        ? await createGoogleEvent(calendar, data, entry ? { timelineEntryId: entry.id } : { tripId: trip.id }, trip.timezone)
+          .catch(() => ({ error: googleRequestFailed }))
+        : { error: calendarUnavailable };
+      const action = {
+        name: addCalendarEvent,
+        args: { data: data ? { title: data.title, start: data.start, end: data.end,
+          ...(data.location && { location: data.location }) } : { title: entry?.title } },
+        ...('applied' in outcome ? { calendarEventId: outcome.eventId } : { failureDetail: outcome.error }),
+      };
+      calendarRecords.set(key, { outcome, record: {
+        tripId: trip.id, role: 'CHANGE', body: addCalendarEvent, authorId: user.id,
+        status: 'applied' in outcome ? 'APPLIED' : 'FAILED', action: action as Prisma.InputJsonObject,
+      } });
+      return outcome;
+    }
     const result = await generatePlannerReply(trip, [...history.reverse(), submitted], key, attachments, files, async (action) => {
       const fields = z.record(z.unknown()).parse(action.args.data);
       const eventKey = JSON.stringify([fields.title, fields.startAt, fields.locationName]);
@@ -227,13 +288,21 @@ export async function POST(request: NextRequest, context: Context) {
       failedAdditions.delete(eventKey);
       addedTitles.push(entry.title);
       return { applied: true, entryId: entry.id };
+    }, {
+      connected: !!calendar,
+      read: (raw) => calendar ? listGoogleCalendar(calendar, raw, trip).catch(() => ({ error: googleRequestFailed }))
+        : Promise.resolve({ error: calendarUnavailable }),
+      add: addToCalendar,
+      prepare: (name, raw) => calendar
+        ? prepareGoogleCalendarChange(calendar, name, raw, trip.timezone).catch(() => ({ error: googleRequestFailed }))
+        : Promise.resolve({ error: calendarUnavailable }),
     });
     const records: Prisma.PlannerChatMessageCreateManyInput[] = result.proposals.map((action) => ({
       tripId: trip.id, role: 'CHANGE', body: action.name, status: 'PENDING', action: action as Prisma.InputJsonObject,
     }));
-    records.push(...failedAdditions.values());
-    const hasTimelineProposal = result.proposals.some(({ name }) => name === editTimelineEntry || name === 'delete_timeline_entry');
-    const hasTimelineOutcome = addedTitles.length || hasTimelineProposal || failedAdditions.size || result.rejectedTimelineEdit;
+    records.push(...failedAdditions.values(), ...[...calendarRecords.values()].map(({ record }) => record));
+    const hasTimelineProposal = result.proposals.some(({ name }) => name === editTimelineEntry || name === 'delete_timeline_entry' || isGoogleCalendarProposal(name));
+    const hasTimelineOutcome = addedTitles.length || hasTimelineProposal || failedAdditions.size || calendarRecords.size || result.rejectedTimelineEdit;
     let text = result.text;
     if (hasTimelineOutcome) {
       const notes = result.text.match(/^<planner_notes>([\s\S]*?)<\/planner_notes>$/)?.[1].trim();
@@ -249,8 +318,8 @@ export async function POST(request: NextRequest, context: Context) {
     return reply({ ok: true, timelineAdded: addedTitles.length, message: { ...sentMessage, status: null } });
   } catch (error) {
     console.error('Could not generate a planner reply', error instanceof Error ? error.message.split('\n')[0].slice(0, 120) : 'Unknown');
-    const records = [...failedAdditions.values()];
-    if (addedTitles.length || failedAdditions.size) {
+    const records = [...failedAdditions.values(), ...[...calendarRecords.values()].map(({ record }) => record)];
+    if (addedTitles.length || failedAdditions.size || calendarRecords.size) {
       records.push({ tripId: trip.id, role: 'ASSISTANT', body: await timelineSummary(0, false) });
     }
     await prisma.$transaction([

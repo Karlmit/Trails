@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { GET as download } from '@/app/api/v1/trips/[tripId]/planner-chat/files/[attachmentId]/route';
 import { GET, POST } from '@/app/api/v1/trips/[tripId]/planner-chat/route';
 import { issueSession } from '@/lib/session';
+import { googleCalendarConfig, saveGoogleCalendarConnection } from '@/lib/google-calendar';
 import { hasTestDatabase, resetDb, testPrisma } from '../helpers/db';
 
 async function fixture() {
@@ -19,6 +20,17 @@ async function fixture() {
   const trip = await prisma.trip.create({ data });
   const otherTrip = await prisma.trip.create({ data: { ...data, name: 'Other trip' } });
   return { prisma, trip, otherTrip, karl, klara };
+}
+
+async function connectCalendar(tripId: string, userId: string) {
+  vi.stubEnv('TRAILS_GOOGLE_CALENDAR_ORIGIN', 'https://trails.test');
+  vi.stubEnv('TRAILS_GOOGLE_CALENDAR_CLIENT_ID', 'test-client');
+  vi.stubEnv('TRAILS_GOOGLE_CALENDAR_CLIENT_SECRET', 'test-secret');
+  vi.stubEnv('TRAILS_GOOGLE_CALENDAR_ENCRYPTION_KEY', Buffer.alloc(32, 7).toString('base64url'));
+  await saveGoogleCalendarConnection(googleCalendarConfig()!, tripId, userId, 'test-refresh-token');
+  await testPrisma().tripGoogleCalendarConnection.update({
+    where: { tripId }, data: { calendarId: 'trip-calendar@group.calendar.google.com', calendarName: 'Our travel plans' },
+  });
 }
 
 function request(tripId: string, token?: string, data?: object) {
@@ -425,6 +437,193 @@ describe.skipIf(!hasTestDatabase)('shared planner chat', () => {
       expect.objectContaining({ status: 'APPLIED', action: expect.objectContaining({ addedEntryId: expect.any(String) }) }),
     ]));
     expect(read.messages.filter(({ status }: { status: string }) => status === 'PENDING')).toEqual([]);
+  });
+
+  it('saves to both destinations, reports a partial Google failure, and retries the linked calendar event idempotently', async () => {
+    const { prisma, trip, karl, klara } = await fixture();
+    await connectCalendar(trip.id, karl.id);
+    let responseStep = 0;
+    let failedEventId = '';
+    let savedEvents = 0;
+    let expectedLinkedId = '';
+    const calendarEvents = new Map<string, Record<string, unknown>>();
+    const addition = {
+      entryType: 'ACTIVITY', subtype: 'MARKET', title: 'Market',
+      locationName: 'Market square', startAt: '2027-01-11T08:30', endAt: '2027-01-11T10:00',
+    };
+    vi.stubGlobal('fetch', vi.fn(async (target, init) => {
+      const url = new URL(String(target));
+      if (url.hostname === 'oauth2.googleapis.com') {
+        expect(String(init.body)).toContain('refresh_token=test-refresh-token');
+        return Response.json({ access_token: 'selected-calendar-access', expires_in: 3600 });
+      }
+      if (url.hostname === 'www.googleapis.com') {
+        expect(url.pathname).toContain('/calendars/trip-calendar%40group.calendar.google.com/events');
+        expect(new Headers(init.headers).get('authorization')).toBe('Bearer selected-calendar-access');
+        if (init.method === 'POST') {
+          const event = JSON.parse(init.body);
+          expect(event.id).toMatch(/^[a-f0-9]{64}$/);
+          expect(url.searchParams.get('sendUpdates')).toBe('none');
+          expect(event.attendees).toBeUndefined();
+          if (event.summary === 'Museum' && !failedEventId) {
+            failedEventId = event.id;
+            return new Response(null, { status: 403 });
+          }
+          if (event.summary === 'Museum') expect(event.id).toBe(failedEventId);
+          else expect(event.start).toEqual({ dateTime: '2027-01-11T07:30:00.000Z', timeZone: 'Europe/Stockholm' });
+          if (calendarEvents.has(event.id)) return new Response(null, { status: 409 });
+          calendarEvents.set(event.id, event);
+          savedEvents++;
+          return Response.json(event);
+        }
+        const id = url.pathname.split('/').at(-1)!;
+        return Response.json(calendarEvents.get(id));
+      }
+      const payload = JSON.parse(init.body);
+      if (payload.text?.format?.name === 'calendar_write_intent') {
+        expect(typeof payload.input).toBe('string');
+        expect(payload.input).toContain('Google Calendar');
+        expect(payload.tools).toBeUndefined();
+        return outputText(JSON.stringify({ create: true, edit: false, remove: false }));
+      }
+      if (responseStep === 0) {
+        expect(payload.tools.some(({ name }: { name: string }) => name === 'add_timeline_entries')).toBe(true);
+        responseStep++;
+        return tool('add_timeline_entries', { alsoAddToCalendar: true, entries: [addition,
+          { ...addition, title: 'Museum', subtype: 'MUSEUM' },
+        ] });
+      }
+      if (responseStep === 1) {
+        const { results } = JSON.parse(payload.input.at(-1).output);
+        expect(results[0]).toMatchObject({ applied: true, calendar: { applied: true } });
+        expect(results[1]).toMatchObject({ applied: true, calendar: { error: expect.stringContaining('access was denied') } });
+        expectedLinkedId = results[1].entryId;
+        responseStep++;
+        return outputText('The changes are done.');
+      }
+      if (responseStep % 2 === 0) {
+        responseStep++;
+        return tool('create_google_calendar_event', { timelineEntryId: expectedLinkedId });
+      }
+      const result = JSON.parse(payload.input.at(-1).output);
+      expect(result).toMatchObject({ applied: true, eventId: failedEventId, ...(responseStep === 5 && { existing: true }) });
+      responseStep++;
+      return outputText('Complete.');
+    }));
+
+    const sent = await request(trip.id, klara.token, {
+      type: 'message', id: randomUUID(), text: 'Add the market and museum to the timeline and Google Calendar.',
+    });
+    expect(sent.status).toBe(200);
+    expect(await sent.json()).toMatchObject({ timelineAdded: 2 });
+    const read = await (await request(trip.id, karl.token)).json();
+    expect(read.calendar).toMatchObject({ configured: true, calendarName: 'Our travel plans' });
+    expect(read.messages).toEqual(expect.arrayContaining([
+      expect.objectContaining({ body: 'create_google_calendar_event', status: 'FAILED',
+        action: expect.objectContaining({ failureDetail: expect.stringContaining('access was denied') }) }),
+      expect.objectContaining({ body: 'create_google_calendar_event', status: 'APPLIED' }),
+    ]));
+    expect(read.messages.find(({ role }: { role: string }) => role === 'ASSISTANT').body)
+      .toContain('I Google Kalender: Market.');
+    for (const token of [karl.token, klara.token]) {
+      const retry = await request(trip.id, token, {
+        type: 'message', id: randomUUID(), text: 'Add the existing museum event to Google Calendar.',
+      });
+      expect(retry.status).toBe(200);
+      expect(await retry.json()).toMatchObject({ timelineAdded: 0 });
+    }
+    expect(savedEvents).toBe(2);
+    expect(await prisma.timelineEntry.count()).toBe(2);
+    expect((await (await request(trip.id, karl.token)).json()).messages
+      .filter(({ status }: { status: string }) => status === 'PENDING')).toEqual([]);
+  });
+
+  it('limits calendar edits to approved changes against the original event version and hides private events', async () => {
+    const { trip, karl, klara } = await fixture();
+    await connectCalendar(trip.id, karl.id);
+    let etag = '"v1"';
+    let writes = 0;
+    const event = { id: 'existing-event', summary: 'Museum', start: { date: '2027-01-11' }, end: { date: '2027-01-12' } };
+    vi.stubGlobal('fetch', vi.fn(async (target, init) => {
+      const url = new URL(String(target));
+      if (url.hostname === 'oauth2.googleapis.com') return Response.json({ access_token: 'access', expires_in: 3600 });
+      if (url.hostname === 'www.googleapis.com') {
+        if (init?.method === 'PATCH') {
+          expect(new Headers(init.headers).get('if-match')).toBe(etag);
+          expect(JSON.parse(init.body)).toEqual({ summary: 'Museum visit' });
+          writes++;
+          return Response.json({ ...event, summary: 'Museum visit', etag });
+        }
+        if (url.pathname.endsWith('/events')) return Response.json({ items: [
+          { ...event, etag }, { ...event, id: 'private-event', summary: 'Private appointment', visibility: 'private' },
+        ] });
+        return Response.json({ ...event, etag });
+      }
+      const { input, tools, text } = JSON.parse(init.body);
+      if (text?.format?.name === 'calendar_write_intent') {
+        expect(input).toBe('Rename Museum to Museum visit in Google Calendar.');
+        return outputText(JSON.stringify({ create: false, edit: true, remove: false }));
+      }
+      const last = input.at(-1);
+      if (input.length === 1) {
+        expect(tools.some(({ name }: { name: string }) => name === 'update_google_calendar_event')).toBe(true);
+        return tool('read_google_calendar', {});
+      }
+      const result = JSON.parse(last.output);
+      if (result.items) {
+        expect(result.items.map(({ id }: { id: string }) => id)).toEqual(['existing-event']);
+        return tool('update_google_calendar_event', { eventId: event.id, data: { title: 'Museum visit' } });
+      }
+      expect(result.pendingApproval).toBe(true);
+      return outputText('The museum rename is proposed.');
+    }));
+    async function propose() {
+      const response = await request(trip.id, karl.token, {
+        type: 'message', id: randomUUID(), text: 'Rename Museum to Museum visit in Google Calendar.',
+      });
+      expect(response.status).toBe(200);
+      const page = await (await request(trip.id, klara.token)).json();
+      return page.messages.find(({ status }: { status: string }) => status === 'PENDING');
+    }
+
+    const stale = await propose();
+    expect(stale.body).toBe('update_google_calendar_event');
+    expect(writes).toBe(0);
+    etag = '"v2"';
+    expect((await request(trip.id, klara.token, { type: 'apply', id: stale.id })).status).toBe(409);
+    expect(writes).toBe(0);
+    const fresh = await propose();
+    expect((await request(trip.id, klara.token, { type: 'apply', id: fresh.id })).status).toBe(200);
+    expect(writes).toBe(1);
+  });
+
+  it('does not execute a calendar write suggested by the model during a read-only request', async () => {
+    const { prisma, trip, karl } = await fixture();
+    await connectCalendar(trip.id, karl.id);
+    let returnedTool = false;
+    const provider = vi.fn(async (target, init) => {
+      expect(new URL(String(target)).hostname).toBe('api.openai.com');
+      const payload = JSON.parse(init.body);
+      if (payload.text?.format?.name === 'calendar_write_intent') {
+        expect(payload.input).toBe('What is in Google Calendar tomorrow?');
+        return outputText(JSON.stringify({ create: false, edit: false, remove: false }));
+      }
+      if (!returnedTool) {
+        returnedTool = true;
+        return tool('create_google_calendar_event', { data: {
+          title: 'Unrequested event', start: { date: '2027-01-11' }, end: { date: '2027-01-12' },
+        } });
+      }
+      expect(JSON.parse(payload.input.at(-1).output).error).toContain('explicitly request');
+      return outputText('No events were changed.');
+    });
+    vi.stubGlobal('fetch', provider);
+    const response = await request(trip.id, karl.token, {
+      type: 'message', id: randomUUID(), text: 'What is in Google Calendar tomorrow?',
+    });
+    expect(response.status).toBe(200);
+    expect(provider).toHaveBeenCalledTimes(3);
+    expect(await prisma.plannerChatMessage.count({ where: { role: 'CHANGE' } })).toBe(0);
   });
 
   it('rejects forged multipart posts and unsupported file contents without saving a message', async () => {

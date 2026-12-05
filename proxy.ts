@@ -1,3 +1,4 @@
+import { isGoogleCalendarSettingsPath } from '@/lib/google-calendar-paths';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { SESSION_COOKIE_NAME, validateSession } from '@/lib/session';
@@ -197,7 +198,9 @@ export async function proxy(request: NextRequest) {
     if (pathname === '/') {
       return NextResponse.next();
     }
-    return NextResponse.redirect(new URL('/login', request.url));
+    const login = new URL('/login', request.url);
+    if (isGoogleCalendarSettingsPath(pathname)) login.searchParams.set('next', pathname);
+    return NextResponse.redirect(login);
   }
 
   return NextResponse.next();

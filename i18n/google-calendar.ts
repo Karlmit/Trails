@@ -1,0 +1,61 @@
+const en = {
+  title: 'Google Calendar',
+  back: 'Back to Planner Chat',
+  description: 'Both travelers use the calendar selected here when working in this trip’s Planner Chat.',
+  notConfigured: 'Ask the site operator to configure Google Calendar for Trails.',
+  adminsOnly: 'A Trails administrator can manage this connection.',
+  current: 'Selected calendar',
+  noneSelected: 'No calendar selected',
+  connect: 'Connect Google account',
+  reconnect: 'Reconnect Google account',
+  disconnect: 'Disconnect from trip',
+  choose: 'Writable calendar',
+  choosePlaceholder: 'Choose a calendar',
+  save: 'Save calendar',
+  loading: 'Loading writable calendars from Google…',
+  empty: 'This Google account has no writable calendars. Give it permission to edit a calendar in Google Calendar, then refresh this page.',
+  listError: 'Could not load calendars from Google. Refresh this page or reconnect the Google account.',
+  staleSelection: 'The selected calendar is no longer writable. Choose another calendar to continue.',
+  results: {
+    connected: 'Google account connected. Choose a calendar to share with this trip.',
+    selected: 'Calendar saved for this trip.',
+    disconnected: 'Google Calendar disconnected from this trip.',
+    'invalid-calendar': 'This calendar could not be selected. Check your edit access in Google Calendar and choose a writable calendar.',
+    'consent-cancelled': 'Google authorization was cancelled. Connect again when you’re ready.',
+    'consent-failed': 'Could not connect to Google. Try again and grant both requested permissions.',
+    unavailable: 'Could not update the trip’s Google Calendar. Try again or reconnect the Google account.',
+  },
+};
+
+const sv: typeof en = {
+  title: 'Google Kalender',
+  back: 'Tillbaka till planeringschatten',
+  description: 'Båda resenärerna använder kalendern som väljs här i resans planeringschatt.',
+  notConfigured: 'Be den som ansvarar för webbplatsen att konfigurera Google Kalender för Trails.',
+  adminsOnly: 'En Trails-administratör kan hantera anslutningen.',
+  current: 'Vald kalender',
+  noneSelected: 'Ingen kalender vald',
+  connect: 'Anslut Google-konto',
+  reconnect: 'Anslut Google-kontot igen',
+  disconnect: 'Koppla från resan',
+  choose: 'Kalender som kan redigeras',
+  choosePlaceholder: 'Välj en kalender',
+  save: 'Spara kalender',
+  loading: 'Hämtar redigerbara kalendrar från Google…',
+  empty: 'Google-kontot kan inte redigera någon kalender. Ge kontot redigeringsbehörighet i Google Kalender och ladda sedan om sidan.',
+  listError: 'Det gick inte att hämta kalendrar från Google. Ladda om sidan eller anslut Google-kontot igen.',
+  staleSelection: 'Den valda kalendern kan inte längre redigeras. Välj en annan kalender för att fortsätta.',
+  results: {
+    connected: 'Google-kontot är anslutet. Välj en kalender för resan.',
+    selected: 'Kalendern har sparats för resan.',
+    disconnected: 'Google Kalender har kopplats från resan.',
+    'invalid-calendar': 'Det gick inte att välja kalendern. Kontrollera dina redigeringsbehörigheter i Google Kalender och välj en kalender som kan redigeras.',
+    'consent-cancelled': 'Auktoriseringen hos Google avbröts. Anslut igen när du vill fortsätta.',
+    'consent-failed': 'Det gick inte att ansluta till Google. Försök igen och godkänn båda behörigheterna.',
+    unavailable: 'Det gick inte att uppdatera resans Google Kalender. Försök igen eller anslut Google-kontot igen.',
+  },
+};
+
+export function googleCalendarMessages(locale: string) {
+  return locale === 'sv' ? sv : en;
+}

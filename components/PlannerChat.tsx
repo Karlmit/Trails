@@ -16,6 +16,8 @@ interface Message {
   action: { target?: string; addedEntryId?: string; failureDetail?: string; args: { data?: Record<string, unknown> } } | null;
 }
 
+type CalendarStatus = { configured: boolean; calendarName: string | null; canManage: boolean };
+
 function visibleFields(data: Record<string, unknown> | undefined) {
   return Object.entries(data ?? {}).filter(([field]) => field !== 'tripId');
 }
@@ -47,6 +49,7 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
   const [messages, setMessages] = useState<Message[]>([]);
   const [more, setMore] = useState(false);
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [calendar, setCalendar] = useState<CalendarStatus | null>(null);
   const [draft, setDraft] = useState('');
   const draftKey = 'trails:planner-draft:' + JSON.stringify([tripId, viewer]);
   const [files, setFiles] = useState<File[]>([]);
@@ -91,7 +94,7 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
       const response = await fetch(url + (pending.current.length ? '?watch=' + pending.current.join(',') : ''), { signal });
       if (!response.ok) throw new Error();
       const page = await response.json() as {
-        messages: Message[]; enabled: boolean; hasEarlier: boolean;
+        messages: Message[]; enabled: boolean; hasEarlier: boolean; calendar?: CalendarStatus;
         changes: Pick<Message, 'id' | 'status' | 'author' | 'action'>[];
       };
       if (signal?.aborted || order !== requestOrder.current) return;
@@ -110,6 +113,7 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
         return [...merged.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
       });
       setEnabled(page.enabled);
+      setCalendar(page.calendar ?? null);
       setLoadError(false);
     } catch {
       if (!signal?.aborted && order === requestOrder.current) setLoadError(true);
@@ -244,6 +248,11 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
   function fieldValue(field: string, value: unknown): string {
     if (value === null) return t('cleared');
     if (typeof value === 'boolean') return t(value ? 'yes' : 'no');
+    if ((field === 'start' || field === 'end') && value && typeof value === 'object') {
+      const endpoint = value as { date?: string; dateTime?: string; timeZone?: string };
+      if (endpoint.date) return endpoint.date;
+      if (endpoint.dateTime) return endpoint.dateTime.replace('T', ' ') + (endpoint.timeZone ? ' · ' + endpoint.timeZone : '');
+    }
     if (typeof value !== 'string') return JSON.stringify(value);
     if ((field === 'priority' || field === 'weatherSuitability') && ideas.has(field + '.' + value)) {
       return ideas(field + '.' + value);
@@ -380,7 +389,15 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
           </ol>
         </div>
         <div className="planner-chat-dock">
-          {(waiting.length > 0 || awayFromLatest) && <div className="planner-chat-shortcuts">
+          {(waiting.length > 0 || awayFromLatest || calendar?.calendarName || (calendar?.configured && calendar.canManage)) &&
+            <div className="planner-chat-shortcuts">
+              {calendar?.configured && calendar.canManage
+                ? <a className="planner-chat-link planner-chat-calendar" href={`/trips/${tripId}/planner-chat/calendar`}>
+                  {calendar.calendarName ? t('calendarConnected', { name: calendar.calendarName }) : t('calendarSettings')}
+                </a>
+                : calendar?.calendarName && <span className="planner-chat-calendar">
+                  {t('calendarConnected', { name: calendar.calendarName })}
+                </span>}
             {waiting.length > 0 && <button type="button" className="planner-chat-link"
               onClick={() => document.getElementById('chat-' + waiting.at(-1)?.id)?.focus()}>
               {t('reviewCount', { count: waiting.length })}

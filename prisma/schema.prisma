@@ -55,6 +55,7 @@ model User {
   sessions Session[]
   plannerCredentials PlannerCredential[]
   plannerChatMessages PlannerChatMessage[]
+  tripGoogleCalendarConnections TripGoogleCalendarConnection[]
   createdChecklists Checklist[]
   pushSubscriptions PushSubscription[]
 
@@ -176,6 +177,7 @@ model Trip {
   updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   plannerChatMessages PlannerChatMessage[]
+  googleCalendarConnection TripGoogleCalendarConnection?
   sections       Section[]
   timelineEntries TimelineEntry[]
   ideas          Idea[]
@@ -810,6 +812,21 @@ model PlannerChatMessage {
   @@map("planner_chat_messages")
 }
 
+
+model TripGoogleCalendarConnection {
+  tripId                String  @id @map("trip_id") @db.Uuid
+  connectedById         String  @map("connected_by_id") @db.Uuid
+  encryptedRefreshToken String  @map("encrypted_refresh_token")
+  calendarId            String? @map("calendar_id")
+  calendarName          String? @map("calendar_name")
+  calendarTimeZone      String? @map("calendar_time_zone")
+
+  trip        Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  connectedBy User @relation(fields: [connectedById], references: [id], onDelete: Cascade)
+
+  @@index([connectedById])
+  @@map("trip_google_calendar_connections")
+}
 
 model PlannerChatAttachment {
   id        String             @id @default(uuid()) @db.Uuid
