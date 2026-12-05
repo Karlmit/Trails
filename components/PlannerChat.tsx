@@ -286,35 +286,53 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
             {messages.map((message, index) => {
               const time = new Date(message.createdAt);
               const day = dayFormat.format(time);
-              const newDay = !index || day !== dayFormat.format(new Date(messages[index - 1].createdAt));
+              const previous = messages[index - 1];
+              const previousTime = previous && new Date(previous.createdAt);
+              const newDay = !previousTime || day !== dayFormat.format(previousTime);
+              const grouped = !!previousTime && !newDay &&
+                message.role === 'USER' && previous.role === 'USER' && !!message.author && message.author === previous.author &&
+                time.getTime() - previousTime.getTime() <= 5 * 60_000;
               const assistant = message.role === 'ASSISTANT';
               const own = message.role === 'USER' && message.author === viewer;
               const name = assistant ? t('assistant') : message.author ?? t('traveler');
               const proposed = message.role === 'CHANGE';
               const status = message.status ?? 'FAILED';
               const addedEntryId = status === 'APPLIED' && message.action?.addedEntryId;
-              return <li key={message.id} className="planner-chat-event">
+              const fields = visibleFields(message.action?.args.data);
+              const compactProposal = status === 'APPLIED' || status === 'DISMISSED';
+              const subject = message.action?.target ?? (compactProposal
+                ? fields.find(([field, value]) => ['title', 'name', 'text'].includes(field) && typeof value === 'string')?.[1]
+                : null);
+              const fieldList = fields.length > 0 && <dl className="planner-chat-fields">
+                {fields.map(([field, value]) => (
+                  <div key={field}><dt>{t.has('fields.' + field) ? t('fields.' + field) : field.replace(/([a-z])([A-Z])/g, '$1 $2')}</dt>
+                    <dd>{fieldValue(field, value)}</dd></div>
+                ))}
+              </dl>;
+              const details = fieldList && <details className="planner-chat-proposal-details">
+                <summary>{t('proposalDetails')}</summary>
+                {fieldList}
+              </details>;
+              return <li key={message.id} className={'planner-chat-event' + (grouped ? ' is-grouped' : '')}>
                 {newDay && <div className="planner-chat-day"><time dateTime={message.createdAt}>{day}</time></div>}
                 <article id={'chat-' + message.id} tabIndex={proposed ? -1 : undefined}
                   className={`planner-chat-message planner-chat-${message.role.toLowerCase()}${own ? ' is-own' : ''}`}>
-                  {addedEntryId ? <div className="planner-chat-added">
-                    <span className="planner-chat-status status-applied">{t('timelineAdded')}</span>
-                    <a href={`/trips/${tripId}/entries/${addedEntryId}`}>{String(message.action?.args.data?.title ?? '')}</a>
-                    {!!message.action?.args.data?.startAt && <small>{fieldValue('startAt', message.action.args.data.startAt)}</small>}
-                    {message.author && <small>{message.author}</small>}
-                  </div> : proposed ? <>
+                  {addedEntryId ? <>
+                    <div className="planner-chat-added">
+                      <span className="planner-chat-status status-applied">{t('timelineAdded')}</span>
+                      <a href={`/trips/${tripId}/entries/${addedEntryId}`}>{String(message.action?.args.data?.title ?? '')}</a>
+                      {!!message.action?.args.data?.startAt && <small>{fieldValue('startAt', message.action.args.data.startAt)}</small>}
+                      {message.author && <small>{message.author}</small>}
+                    </div>
+                    {details}
+                  </> : proposed ? <>
                     <div className="planner-chat-proposal-label">
                       <span>{t('proposal')}</span>
                       <span className={'planner-chat-status status-' + status.toLowerCase()}>{t('badges.' + status)}</span>
                     </div>
                     <h3>{t.has('operations.' + message.body) ? t('operations.' + message.body) : message.body}</h3>
-                    {message.action?.target && <p className="planner-chat-target">{message.action.target}</p>}
-                    {!!visibleFields(message.action?.args.data).length && <dl className="planner-chat-fields">
-                      {visibleFields(message.action?.args.data).map(([field, value]) => (
-                        <div key={field}><dt>{t.has('fields.' + field) ? t('fields.' + field) : field.replace(/([a-z])([A-Z])/g, '$1 $2')}</dt>
-                          <dd>{fieldValue(field, value)}</dd></div>
-                      ))}
-                    </dl>}
+                    {typeof subject === 'string' && <p className="planner-chat-target">{subject}</p>}
+                    {compactProposal ? details : fieldList}
                     {status === 'PENDING' ? <div className="planner-chat-actions">
                       <button className="btn btn-primary" type="button" disabled={busy}
                         onClick={() => void submit('apply', message.id)}>{t('apply')}</button>
@@ -325,9 +343,9 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
                     {status === 'FAILED' && message.action?.failureDetail &&
                       <p className="planner-chat-notice">{message.action.failureDetail}</p>}
                   </> : <>
-                    <div className="planner-chat-message-meta">
-                      <span className="planner-chat-avatar" aria-hidden="true">{assistant ? '✦' : Array.from(name)[0]?.toLocaleUpperCase(locale)}</span>
-                      <strong>{name}</strong>
+                    <div className={'planner-chat-message-meta' + (grouped ? ' is-grouped' : '')}>
+                      {!grouped && <span className="planner-chat-avatar" aria-hidden="true">{assistant ? '✦' : Array.from(name)[0]?.toLocaleUpperCase(locale)}</span>}
+                      <strong className={grouped ? 'planner-chat-visually-hidden' : undefined}>{name}</strong>
                       <time dateTime={message.createdAt}>{timeFormat.format(time)}</time>
                     </div>
                     {message.body && <p className="planner-chat-text">{assistant ? replyText(message.body) : message.body}</p>}
@@ -336,7 +354,11 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
                         const href = url + '/files/' + file.id;
                         const image = file.mimeType.startsWith('image/');
                         return <li key={file.id}><a href={href} target="_blank" rel="noopener noreferrer">
-                          {image && <img src={href} alt="" loading="lazy" decoding="async" />}
+                          <span className="planner-chat-file-icon" aria-hidden="true">
+                            <span>{image ? '▧' : 'PDF'}</span>
+                            {image && <img src={href} alt="" loading="lazy" decoding="async"
+                              onError={(event) => { event.currentTarget.hidden = true; }} />}
+                          </span>
                           <span className="planner-chat-file-caption">
                             <span className="planner-chat-file-label">{file.filename}</span>
                             <small>{image ? t('image') : 'PDF'} · {bytesFormat.format(Math.max(.1, file.sizeBytes / 1024 ** 2))}</small>
@@ -347,7 +369,8 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
                     {message.status === 'FAILED' && <p className="planner-chat-notice">{t('errorAi')}</p>}
                     {assistant && message.body && <button type="button" className="planner-chat-link planner-chat-copy"
                       onClick={() => void copy(message)} aria-live="polite">
-                      {copyState?.id === message.id ? t(copyState.ok ? 'copied' : 'copyFailed') : t('copy')}
+                      <span className="planner-chat-copy-icon" aria-hidden="true">⧉</span>
+                      <span>{copyState?.id === message.id ? t(copyState.ok ? 'copied' : 'copyFailed') : t('copy')}</span>
                     </button>}
                   </>}
                 </article>

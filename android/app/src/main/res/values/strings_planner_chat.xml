@@ -8,6 +8,8 @@
     <string name="planner_chat_traveler">Resenär</string>
     <string name="planner_chat_assistant">Trails assistent</string>
     <string name="planner_chat_proposal">Förslag</string>
+    <string name="planner_chat_view_details">Visa detaljer</string>
+    <string name="planner_chat_hide_details">Dölj detaljer</string>
     <string name="planner_chat_apply">Godkänn ändring</string>
     <string name="planner_chat_dismiss">Avvisa</string>
     <string name="planner_chat_thinking">Planeraren arbetar…</string>

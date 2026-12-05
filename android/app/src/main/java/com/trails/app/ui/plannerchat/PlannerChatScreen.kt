@@ -33,6 +33,9 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -53,10 +56,13 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -74,6 +80,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -187,17 +194,24 @@ fun PlannerChatScreen(padding: PaddingValues, viewModel: PlannerChatViewModel = 
                     state = list,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     reverseLayout = true,
-                    verticalArrangement = Arrangement.spacedBy(11.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 ) {
                     itemsIndexed(reversed, key = { _, message -> message.id }) { index, message ->
                         val instant = Instant.parse(message.createdAt)
                         val messageDay = date.format(instant)
-                        val older = reversed.getOrNull(index + 1)?.let { date.format(Instant.parse(it.createdAt)) }
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (messageDay != older) ChatDay(messageDay)
-                            PlannerMessage(message, username, clock.format(instant), state.busy, state.openingFile,
-                                viewModel::decide, viewModel::open, viewModel::preview)
+                        val previous = reversed.getOrNull(index + 1)
+                        val previousTime = previous?.let { Instant.parse(it.createdAt) }
+                        val startsDay = previousTime == null || messageDay != date.format(previousTime)
+                        val grouped = previousTime != null && !startsDay && message.role == "USER" && previous.role == "USER" &&
+                            message.author != null && message.author == previous.author && !instant.isAfter(previousTime.plusSeconds(300))
+                        Column(
+                            modifier = Modifier.padding(top = if (grouped || previous == null) 0.dp else 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (startsDay) ChatDay(messageDay)
+                            PlannerMessage(message, username, clock.format(instant), grouped, state.busy,
+                                state.openingFile, viewModel::decide, viewModel::open, viewModel::preview)
                         }
                     }
                     if (state.hasEarlier) item {
@@ -351,6 +365,7 @@ private fun PlannerMessage(
     message: PlannerChatMessage,
     username: String?,
     time: String,
+    grouped: Boolean,
     busy: Boolean,
     openingFile: Boolean,
     decide: (String, Boolean) -> Unit,
@@ -362,12 +377,16 @@ private fun PlannerMessage(
         return
     }
     val assistant = message.role == "ASSISTANT"
-    val own = username != null && message.author == username
+    val own = !assistant && username != null && message.author == username
     val name = if (assistant) stringResource(R.string.planner_chat_assistant)
         else message.author ?: stringResource(R.string.planner_chat_traveler)
-    val shape = if (own) RoundedCornerShape(17.dp, 5.dp, 17.dp, 17.dp) else RoundedCornerShape(5.dp, 17.dp, 17.dp, 17.dp)
+    val shape = when {
+        assistant || grouped -> RoundedCornerShape(14.dp)
+        own -> RoundedCornerShape(17.dp, 5.dp, 17.dp, 17.dp)
+        else -> RoundedCornerShape(5.dp, 17.dp, 17.dp, 17.dp)
+    }
     val background = when {
-        assistant -> Color.White
+        assistant -> Color.Transparent
         own -> TrailsColors.BrandMint
         else -> PartnerBubble
     }
@@ -376,18 +395,25 @@ private fun PlannerMessage(
     LaunchedEffect(copied) { if (copied) { delay(1900); copied = false } }
 
     Box(Modifier.fillMaxWidth(), contentAlignment = if (own) Alignment.CenterEnd else Alignment.CenterStart) {
-        Surface(modifier = Modifier.fillMaxWidth(.90f), color = background, shape = shape,
-            contentColor = TrailsColors.BrandDeep, border = BorderStroke(1.dp, PlannerLine)) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Avatar(if (assistant) "✦" else name.take(1).uppercase(), if (own || assistant) TrailsColors.BrandDeep else PartnerInk)
+        Surface(modifier = Modifier.fillMaxWidth(if (assistant) 1f else .88f), color = background, shape = shape,
+            contentColor = TrailsColors.BrandDeep, border = if (assistant) null else BorderStroke(1.dp, PlannerLine)) {
+            Column(
+                modifier = Modifier.padding(horizontal = if (assistant) 2.dp else 12.dp, vertical = if (assistant) 4.dp else 9.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (grouped) {
+                    Text(time, style = MaterialTheme.typography.labelSmall, color = TrailsColors.TextSoft,
+                        modifier = Modifier.align(Alignment.End).clearAndSetSemantics { contentDescription = "$name, $time" })
+                } else FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    if (assistant) Avatar("✦", TrailsColors.BrandMint, TrailsColors.BrandDeep)
+                    else Avatar(name.take(1).uppercase(), if (own) TrailsColors.BrandDeep else PartnerInk)
                     Text(name, style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.CenterVertically))
                     Text(time, style = MaterialTheme.typography.labelSmall, color = TrailsColors.TextSoft,
                         modifier = Modifier.align(Alignment.CenterVertically))
                 }
                 if (message.body.isNotBlank()) SelectionContainer {
                     if (!assistant) Text(message.body)
-                    else Text(remember(message.body) {
+                    else Text(style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp), text = remember(message.body) {
                         buildAnnotatedString {
                             var cursor = 0
                             for (match in ReplyMarks.findAll(message.body)) {
@@ -412,7 +438,11 @@ private fun PlannerMessage(
                         context.getSystemService(ClipboardManager::class.java)
                             ?.setPrimaryClip(ClipData.newPlainText(copy, message.body))
                         copied = true
-                    }) { Text(if (copied) stringResource(R.string.planner_chat_copied) else copy) }
+                    }) {
+                        Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text(if (copied) stringResource(R.string.planner_chat_copied) else copy,
+                            modifier = Modifier.padding(start = 6.dp))
+                    }
                 }
             }
         }
@@ -432,13 +462,26 @@ private fun ChatAttachment(
         .format((file.sizeBytes / 1_048_576.0).coerceAtLeast(.1))
     Surface(onClick = { open(file) }, enabled = !opening, shape = RoundedCornerShape(11.dp),
         border = BorderStroke(1.dp, PlannerLine), color = ChatSurface) {
-        Column {
-            local?.let {
-                AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 132.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val tileShape = RoundedCornerShape(7.dp)
+            Box(Modifier.size(42.dp).clip(tileShape).background(TrailsColors.BrandMint),
+                contentAlignment = Alignment.Center) {
+                val thumbnail = local
+                if (thumbnail != null) {
+                    AsyncImage(model = thumbnail, contentDescription = null, contentScale = ContentScale.Crop,
+                        error = rememberVectorPainter(Icons.Filled.Image), modifier = Modifier.fillMaxSize())
+                } else {
+                    Icon(if (image) Icons.Filled.Image else Icons.Filled.Description, contentDescription = null,
+                        tint = TrailsColors.BrandDeep, modifier = Modifier.size(20.dp))
+                }
             }
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
-                Text(file.filename, style = MaterialTheme.typography.labelLarge)
+            Column(Modifier.weight(1f).padding(end = 4.dp, top = 2.dp, bottom = 2.dp)) {
+                Text(file.filename, style = MaterialTheme.typography.labelLarge, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
                 val type = if (image) stringResource(R.string.planner_chat_image) else "PDF"
                 Text(stringResource(R.string.planner_chat_file_info, type, size), color = TrailsColors.TextSoft,
                     style = MaterialTheme.typography.labelSmall)
@@ -454,8 +497,9 @@ private fun ProposalCard(
     busy: Boolean,
     decide: (String, Boolean) -> Unit,
 ) {
+    val data = message.action?.args?.get("data") as? JsonObject
+    val fields = data?.filterKeys { it != "tripId" }.orEmpty()
     if (message.action?.addedEntryId != null && message.status == "APPLIED") {
-        val fields = message.action?.args?.get("data") as? JsonObject
         Surface(color = ProposalPaper, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, PlannerLine)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -463,19 +507,21 @@ private fun ProposalCard(
                 Column {
                     Text(stringResource(R.string.planner_chat_timeline_added), style = MaterialTheme.typography.labelSmall,
                         color = TrailsColors.TextSoft)
-                    val title = (fields?.get("title") as? JsonPrimitive)?.content
+                    val title = (fields["title"] as? JsonPrimitive)?.content
                     if (!title.isNullOrBlank()) Text(title, style = MaterialTheme.typography.bodyMedium)
-                    fields?.get("startAt")?.let {
+                    fields["startAt"]?.let {
                         Text(proposalValue("startAt", it), color = TrailsColors.TextSoft,
                             style = MaterialTheme.typography.labelSmall)
                     }
                     message.author?.let { Text(it, color = TrailsColors.TextSoft, style = MaterialTheme.typography.labelSmall) }
+                    ProposalFields(fields, collapsible = true)
                 }
             }
         }
         return
     }
     val pending = message.status == "PENDING"
+    val collapsible = message.status == "APPLIED" || message.status == "DISMISSED"
     val mask = when (message.status) {
         "PENDING" -> R.string.planner_chat_waiting
         "APPLYING" -> R.string.planner_chat_applying
@@ -506,16 +552,13 @@ private fun ProposalCard(
                         CircleShape).padding(horizontal = 7.dp, vertical = 2.dp))
             }
             Text(stringResource(operationLabel(message.body)), style = MaterialTheme.typography.titleMedium)
-            message.action?.target?.let { Text(it, color = TrailsColors.TextSoft) }
-            val data = message.action?.args?.get("data") as? JsonObject
-            val fields = data?.filterKeys { it != "tripId" }.orEmpty()
-            if (fields.isNotEmpty()) Column(Modifier.fillMaxWidth().background(ChatSurface, RoundedCornerShape(8.dp)).padding(8.dp)) {
-                fields.forEach { (field, value) ->
-                    val label = fieldLabel(field)?.let { stringResource(it) } ?: field.replace(Regex("([a-z])([A-Z])"), "$1 $2")
-                    Text(label, style = MaterialTheme.typography.labelMedium)
-                    Text(proposalValue(field, value), style = MaterialTheme.typography.bodySmall)
+            val subject = message.action?.target ?: if (collapsible) {
+                listOf("title", "name", "text").firstNotNullOfOrNull { key ->
+                    (fields[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
                 }
-            }
+            } else null
+            subject?.let { Text(it, color = TrailsColors.TextSoft) }
+            ProposalFields(fields, collapsible)
             if (pending) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { decide(message.id, true) }, enabled = !busy) {
                     Text(stringResource(R.string.planner_chat_apply))
@@ -527,6 +570,23 @@ private fun ProposalCard(
             if (message.status == "FAILED") message.action?.failureDetail?.let {
                 Text(it, color = TrailsColors.Danger, style = MaterialTheme.typography.bodySmall)
             }
+        }
+    }
+}
+
+@Composable
+private fun ProposalFields(fields: Map<String, JsonElement>, collapsible: Boolean) {
+    if (fields.isEmpty()) return
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    if (collapsible) TextButton(onClick = { expanded = !expanded }) {
+        Text(stringResource(if (expanded) R.string.planner_chat_hide_details else R.string.planner_chat_view_details))
+    }
+    if (collapsible && !expanded) return
+    Column(Modifier.fillMaxWidth().background(ChatSurface, RoundedCornerShape(8.dp)).padding(8.dp)) {
+        fields.forEach { (field, value) ->
+            val label = fieldLabel(field)?.let { stringResource(it) } ?: field.replace(Regex("([a-z])([A-Z])"), "$1 $2")
+            Text(label, style = MaterialTheme.typography.labelMedium)
+            Text(proposalValue(field, value), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

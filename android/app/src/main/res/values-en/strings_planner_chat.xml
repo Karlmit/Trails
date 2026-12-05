@@ -8,6 +8,8 @@
     <string name="planner_chat_traveler">Traveler</string>
     <string name="planner_chat_assistant">Trails assistant</string>
     <string name="planner_chat_proposal">Proposed change</string>
+    <string name="planner_chat_view_details">View details</string>
+    <string name="planner_chat_hide_details">Hide details</string>
     <string name="planner_chat_apply">Apply change</string>
     <string name="planner_chat_dismiss">Dismiss</string>
     <string name="planner_chat_thinking">The planner is working…</string>
