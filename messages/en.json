@@ -633,6 +633,39 @@
       "ai_unavailable": "The planner could not respond. Try again or check the server’s OpenAI configuration.",
       "not_configured": "The server owner needs to configure OpenAI for this chat."
     },
+    "newReply": "New reply from the planner.",
+    "descriptionShort": "Shared trip chat",
+    "loading": "Loading conversation…",
+    "emptyHeading": "What would you like to plan?",
+    "placeholder": "Ask about this trip…",
+    "copy": "Copy reply",
+    "copied": "Copied",
+    "copyFailed": "Could not copy. Select the reply to copy it.",
+    "latest": "Latest messages",
+    "image": "Image",
+    "sendShortcut": "Send with Ctrl or Command + Enter",
+    "reviewCount": "{count, plural, one {# proposal to review} other {# proposals to review}}",
+    "badges": {
+      "PENDING": "Needs review",
+      "APPLYING": "Applying",
+      "APPLIED": "Applied",
+      "DISMISSED": "Dismissed",
+      "FAILED": "Failed"
+    },
+    "starters": {
+      "timeline": {
+        "label": "Review the itinerary",
+        "prompt": "Review our timeline and point out any gaps or tight connections."
+      },
+      "packing": {
+        "label": "Review packing",
+        "prompt": "Check our packing lists and suggest anything we might have forgotten."
+      },
+      "ideas": {
+        "label": "Plan a free day",
+        "prompt": "Look at our saved ideas and suggest how to spend a free day on this trip."
+      }
+    },
     "operations": {
       "create_timeline_entry": "Add timeline entry",
       "update_timeline_entry": "Edit timeline entry",

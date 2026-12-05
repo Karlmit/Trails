@@ -1,11 +1,15 @@
 package com.trails.app.ui.plannerchat
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -13,44 +17,102 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import coil3.compose.AsyncImage
 import com.trails.app.R
-import com.trails.app.network.dto.PlannerChatMessage
 import com.trails.app.network.dto.PlannerChatAttachment
-import com.trails.app.ui.components.TrailsCard
+import com.trails.app.network.dto.PlannerChatMessage
+import com.trails.app.ui.theme.TrailsColors
+import java.io.File
+import java.text.NumberFormat
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+
+private val PartnerBubble = Color(0xFFEEF0F7)
+private val PartnerInk = Color(0xFF3B4966)
+private val PlannerLine = Color(0xFFD8E1D8)
+private val ProposalPaper = Color(0xFFFFFEFA)
+private val ChatSurface = Color(0xFFF7F8F4)
+private val ReplyMarks = Regex("\\*\\*[^*\\n]+\\*\\*|`[^`\\n]+`")
+private val Starters = listOf(
+    R.string.planner_chat_starter_timeline to R.string.planner_chat_prompt_timeline,
+    R.string.planner_chat_starter_packing to R.string.planner_chat_prompt_packing,
+    R.string.planner_chat_starter_ideas to R.string.planner_chat_prompt_ideas,
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlannerChatScreen(padding: PaddingValues, viewModel: PlannerChatViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsState()
+    val username by viewModel.username.collectAsState(initial = null)
+    val context = LocalContext.current
+    val locale = context.resources.configuration.locales[0]
+    val date = remember(locale) { DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale).withZone(ZoneId.systemDefault()) }
+    val clock = remember(locale) { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale).withZone(ZoneId.systemDefault()) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), viewModel::pick)
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val latestThreshold = with(LocalDensity.current) { 40.dp.roundToPx() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+
     LaunchedEffect(viewModel, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
@@ -59,83 +121,170 @@ fun PlannerChatScreen(padding: PaddingValues, viewModel: PlannerChatViewModel = 
             }
         }
     }
+    LaunchedEffect(state.messages.lastOrNull()?.id) {
+        if (state.messages.isNotEmpty() && list.firstVisibleItemIndex <= 1 &&
+            list.firstVisibleItemScrollOffset < latestThreshold
+        ) list.scrollToItem(0)
+    }
 
     val thinking = state.messages.takeLast(10).any { message ->
         message.role == "USER" && message.status == "APPLYING" && runCatching {
             Instant.parse(message.createdAt).plusSeconds(70).isAfter(Instant.now())
         }.getOrDefault(false)
     }
+    val reversed = state.messages.asReversed()
+    val pendingCount = reversed.count { it.role == "CHANGE" && it.status == "PENDING" }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(padding).imePadding().padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxSize().padding(padding).imePadding().background(ChatSurface),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            stringResource(R.string.planner_chat_description),
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        if (state.enabled == false) Text(stringResource(R.string.planner_chat_not_configured))
-        if (state.loadFailed) {
-            Text(stringResource(R.string.planner_chat_load_error))
-            TextButton(onClick = viewModel::retry) { Text(stringResource(R.string.planner_chat_retry)) }
-        }
-
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            reverseLayout = true,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(vertical = 8.dp),
-        ) {
-            items(state.messages.asReversed(), key = { it.id }) { message ->
-                PlannerMessage(message, state.busy, state.openingFile, viewModel::decide, viewModel::open)
+        Column(Modifier.widthIn(max = 760.dp).fillMaxWidth().weight(1f)) {
+            Surface(color = TrailsColors.BrandDeep, contentColor = Color.White) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Row(Modifier.padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Avatar("✦", TrailsColors.BrandMint, TrailsColors.BrandDeep)
+                        Text(stringResource(R.string.planner_chat_shared), style = MaterialTheme.typography.labelLarge)
+                    }
+                    if (pendingCount > 0) TextButton(onClick = {
+                        val index = reversed.indexOfFirst { it.role == "CHANGE" && it.status == "PENDING" }
+                        if (index >= 0) scope.launch { list.scrollToItem(index) }
+                    }) {
+                        Text(pluralStringResource(R.plurals.planner_chat_pending, pendingCount, pendingCount),
+                            color = TrailsColors.BrandMint)
+                    }
+                }
             }
-            if (state.hasEarlier) {
-                item {
-                    TextButton(onClick = viewModel::earlier, enabled = !state.loadingEarlier) {
-                        Text(stringResource(R.string.planner_chat_earlier))
+
+            when {
+                state.loadFailed -> {
+                    Text(stringResource(R.string.planner_chat_load_error), modifier = Modifier.padding(12.dp))
+                    TextButton(onClick = viewModel::retry) { Text(stringResource(R.string.planner_chat_retry)) }
+                }
+                state.enabled == false -> Text(stringResource(R.string.planner_chat_not_configured),
+                    modifier = Modifier.padding(12.dp))
+                state.enabled == null -> {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(stringResource(R.string.planner_chat_loading), modifier = Modifier.padding(12.dp))
+                }
+            }
+
+            if (state.messages.isEmpty() && state.enabled == true && !state.loadFailed) {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(stringResource(R.string.planner_chat_empty), style = MaterialTheme.typography.titleLarge,
+                        color = TrailsColors.BrandDeep)
+                    Text(stringResource(R.string.planner_chat_description), style = MaterialTheme.typography.bodyMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Starters.forEach { (label, starter) ->
+                            val prompt = stringResource(starter)
+                            AssistChip(onClick = { viewModel.draft(prompt) }, label = { Text(stringResource(label)) },
+                                enabled = !state.busy && state.draft.isBlank())
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    state = list,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    reverseLayout = true,
+                    verticalArrangement = Arrangement.spacedBy(11.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                ) {
+                    itemsIndexed(reversed, key = { _, message -> message.id }) { index, message ->
+                        val instant = Instant.parse(message.createdAt)
+                        val messageDay = date.format(instant)
+                        val older = reversed.getOrNull(index + 1)?.let { date.format(Instant.parse(it.createdAt)) }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (messageDay != older) ChatDay(messageDay)
+                            PlannerMessage(message, username, clock.format(instant), state.busy, state.openingFile,
+                                viewModel::decide, viewModel::open, viewModel::preview)
+                        }
+                    }
+                    if (state.hasEarlier) item {
+                        TextButton(onClick = viewModel::earlier, enabled = !state.loadingEarlier) {
+                            Text(stringResource(R.string.planner_chat_earlier))
+                        }
+                    }
+                }
+            }
+
+            Surface(color = TrailsColors.Canvas, border = BorderStroke(1.dp, PlannerLine)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    if (list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset >= latestThreshold) TextButton(onClick = {
+                        scope.launch { list.scrollToItem(0) }
+                    }) { Text(stringResource(R.string.planner_chat_latest)) }
+                    if (thinking) Text(
+                        stringResource(R.string.planner_chat_thinking), modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = TrailsColors.BrandDeep, style = MaterialTheme.typography.labelMedium,
+                    )
+                    state.error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+                    OutlinedTextField(
+                        value = state.draft,
+                        onValueChange = viewModel::draft,
+                        label = { Text(stringResource(R.string.planner_chat_message)) },
+                        placeholder = { Text(stringResource(R.string.planner_chat_placeholder)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 1,
+                        maxLines = 4,
+                        shape = RoundedCornerShape(14.dp),
+                        enabled = state.enabled == true && !state.busy,
+                    )
+                    if (state.files.isNotEmpty()) Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        state.files.forEach { file ->
+                            AssistChip(
+                                onClick = { viewModel.removeFile(file.uri) },
+                                label = { Text(stringResource(R.string.planner_chat_remove_file, file.name),
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                enabled = !state.busy,
+                                modifier = Modifier.widthIn(max = 240.dp),
+                            )
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = { picker.launch(plannerFileTypes) },
+                            enabled = state.enabled == true && !state.busy && !state.selectingFiles) {
+                            Text(stringResource(R.string.planner_chat_attach))
+                        }
+                        Button(onClick = {
+                            viewModel.send()
+                            scope.launch { if (reversed.isNotEmpty()) list.scrollToItem(0) }
+                        }, enabled = state.enabled == true && !state.busy && !thinking && !state.selectingFiles &&
+                            (state.draft.isNotBlank() || state.files.isNotEmpty())) {
+                            Text(stringResource(R.string.planner_chat_send))
+                        }
                     }
                 }
             }
         }
-        if (thinking) Text(stringResource(R.string.planner_chat_thinking))
-        state.error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
-        OutlinedTextField(
-            value = state.draft,
-            onValueChange = viewModel::draft,
-            label = { Text(stringResource(R.string.planner_chat_message)) },
-            modifier = Modifier.fillMaxWidth(),
-            minLines = 1,
-            maxLines = 4,
-            enabled = state.enabled == true && !state.busy,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            state.files.forEach { file ->
-                AssistChip(
-                    onClick = { viewModel.removeFile(file.uri) },
-                    label = {
-                        Text(stringResource(R.string.planner_chat_remove_file, file.name),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    },
-                    enabled = !state.busy,
-                    modifier = Modifier.widthIn(max = 240.dp),
-                )
-            }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-            TextButton(
-                onClick = { picker.launch(plannerFileTypes) },
-                enabled = state.enabled == true && !state.busy && !state.selectingFiles,
-            ) { Text(stringResource(R.string.planner_chat_attach)) }
-            Button(
-                onClick = viewModel::send,
-                enabled = state.enabled == true && !state.busy && !thinking && !state.selectingFiles &&
-                    (state.draft.isNotBlank() || state.files.isNotEmpty()),
-            ) { Text(stringResource(R.string.planner_chat_send)) }
-        }
+    }
+}
+
+@Composable
+private fun ChatDay(label: String) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        HorizontalDivider(Modifier.weight(1f), color = PlannerLine)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = TrailsColors.TextSoft)
+        HorizontalDivider(Modifier.weight(1f), color = PlannerLine)
+    }
+}
+
+@Composable
+private fun Avatar(symbol: String, background: Color, foreground: Color = Color.White) {
+    Box(Modifier.size(26.dp).background(background, CircleShape), contentAlignment = Alignment.Center) {
+        Text(symbol, color = foreground, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -143,57 +292,160 @@ fun PlannerChatScreen(padding: PaddingValues, viewModel: PlannerChatViewModel = 
 @Composable
 private fun PlannerMessage(
     message: PlannerChatMessage,
+    username: String?,
+    time: String,
     busy: Boolean,
     openingFile: Boolean,
     decide: (String, Boolean) -> Unit,
     open: (PlannerChatAttachment) -> Unit,
+    preview: suspend (PlannerChatAttachment) -> File?,
 ) {
-    TrailsCard(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        when (message.role) {
-            "CHANGE" -> {
+    if (message.role == "CHANGE") {
+        ProposalCard(message, busy, decide)
+        return
+    }
+    val assistant = message.role == "ASSISTANT"
+    val own = username != null && message.author == username
+    val name = if (assistant) stringResource(R.string.planner_chat_assistant)
+        else message.author ?: stringResource(R.string.planner_chat_traveler)
+    val shape = if (own) RoundedCornerShape(17.dp, 5.dp, 17.dp, 17.dp) else RoundedCornerShape(5.dp, 17.dp, 17.dp, 17.dp)
+    val background = when {
+        assistant -> Color.White
+        own -> TrailsColors.BrandMint
+        else -> PartnerBubble
+    }
+    val context = LocalContext.current
+    var copied by remember(message.id) { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { delay(1900); copied = false } }
+
+    Box(Modifier.fillMaxWidth(), contentAlignment = if (own) Alignment.CenterEnd else Alignment.CenterStart) {
+        Surface(modifier = Modifier.fillMaxWidth(.90f), color = background, shape = shape,
+            contentColor = TrailsColors.BrandDeep, border = BorderStroke(1.dp, PlannerLine)) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Avatar(if (assistant) "✦" else name.take(1).uppercase(), if (own || assistant) TrailsColors.BrandDeep else PartnerInk)
+                    Text(name, style = MaterialTheme.typography.labelLarge, modifier = Modifier.align(Alignment.CenterVertically))
+                    Text(time, style = MaterialTheme.typography.labelSmall, color = TrailsColors.TextSoft,
+                        modifier = Modifier.align(Alignment.CenterVertically))
+                }
+                if (message.body.isNotBlank()) SelectionContainer {
+                    if (!assistant) Text(message.body)
+                    else Text(remember(message.body) {
+                        buildAnnotatedString {
+                            var cursor = 0
+                            for (match in ReplyMarks.findAll(message.body)) {
+                                append(message.body.substring(cursor, match.range.first))
+                                val bold = match.value.startsWith("**")
+                                withStyle(if (bold) SpanStyle(fontWeight = FontWeight.Bold)
+                                    else SpanStyle(fontFamily = FontFamily.Monospace)) {
+                                    append(match.value.drop(if (bold) 2 else 1).dropLast(if (bold) 2 else 1))
+                                }
+                                cursor = match.range.last + 1
+                            }
+                            append(message.body.substring(cursor))
+                        }
+                    })
+                }
+                message.attachments.forEach { file -> ChatAttachment(file, openingFile, open, preview) }
+                if (message.status == "FAILED") Text(stringResource(R.string.planner_chat_error_ai),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                if (assistant && message.body.isNotBlank()) {
+                    val copy = stringResource(R.string.planner_chat_copy)
+                    TextButton(onClick = {
+                        context.getSystemService(ClipboardManager::class.java)
+                            ?.setPrimaryClip(ClipData.newPlainText(copy, message.body))
+                        copied = true
+                    }) { Text(if (copied) stringResource(R.string.planner_chat_copied) else copy) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatAttachment(
+    file: PlannerChatAttachment,
+    opening: Boolean,
+    open: (PlannerChatAttachment) -> Unit,
+    preview: suspend (PlannerChatAttachment) -> File?,
+) {
+    val image = file.mimeType.startsWith("image/")
+    val local by produceState<File?>(null, file.id) { if (image) value = preview(file) }
+    val size = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
+        .format((file.sizeBytes / 1_048_576.0).coerceAtLeast(.1))
+    Surface(onClick = { open(file) }, enabled = !opening, shape = RoundedCornerShape(11.dp),
+        border = BorderStroke(1.dp, PlannerLine), color = ChatSurface) {
+        Column {
+            local?.let {
+                AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 132.dp))
+            }
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                Text(file.filename, style = MaterialTheme.typography.labelLarge)
+                val type = if (image) stringResource(R.string.planner_chat_image) else "PDF"
+                Text(stringResource(R.string.planner_chat_file_info, type, size), color = TrailsColors.TextSoft,
+                    style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProposalCard(
+    message: PlannerChatMessage,
+    busy: Boolean,
+    decide: (String, Boolean) -> Unit,
+) {
+    val pending = message.status == "PENDING"
+    val mask = when (message.status) {
+        "PENDING" -> R.string.planner_chat_waiting
+        "APPLYING" -> R.string.planner_chat_applying
+        "APPLIED" -> R.string.planner_chat_applied
+        "DISMISSED" -> R.string.planner_chat_dismissed
+        else -> R.string.planner_chat_error_change
+    }
+    Surface(color = ProposalPaper, shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth(),
+        contentColor = TrailsColors.BrandDeep, border = BorderStroke(1.dp, PlannerLine)) {
+        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.planner_chat_proposal), style = MaterialTheme.typography.labelLarge)
-                Text(stringResource(operationLabel(message.body)), style = MaterialTheme.typography.titleSmall)
-                message.action?.target?.let { Text(it) }
-                val data = message.action?.args?.get("data") as? JsonObject
-                data?.forEach { (field, value) ->
-                    if (field != "tripId") {
-                        val label = fieldLabel(field)?.let { stringResource(it) } ?: field
-                        Text("$label: " + ((value as? JsonPrimitive)?.content ?: value.toString()))
-                    }
+                val failed = message.status == "FAILED"
+                val badgeInk = when {
+                    failed -> TrailsColors.Danger
+                    pending -> TrailsColors.BlogInk
+                    else -> TrailsColors.BrandDeep
                 }
-                if (message.status == "PENDING") {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { decide(message.id, true) }, enabled = !busy) {
-                            Text(stringResource(R.string.planner_chat_apply))
-                        }
-                        TextButton(onClick = { decide(message.id, false) }, enabled = !busy) {
-                            Text(stringResource(R.string.planner_chat_dismiss))
-                        }
-                    }
-                } else {
-                    val status = when (message.status) {
-                        "APPLYING" -> R.string.planner_chat_applying
-                        "APPLIED" -> R.string.planner_chat_applied
-                        "DISMISSED" -> R.string.planner_chat_dismissed
-                        else -> R.string.planner_chat_error_change
-                    }
-                    val label = stringResource(status)
-                    Text(message.author?.let { "$label · $it" } ?: label, style = MaterialTheme.typography.labelMedium)
+                val badgeSurface = when {
+                    failed -> TrailsColors.DangerTint
+                    pending -> TrailsColors.BlogSurface
+                    message.status == "APPLIED" -> TrailsColors.BrandMint
+                    else -> TrailsColors.CanvasAlt
+                }
+                Text(stringResource(mask), style = MaterialTheme.typography.labelMedium,
+                    color = badgeInk,
+                    modifier = Modifier.background(badgeSurface,
+                        CircleShape).padding(horizontal = 7.dp, vertical = 2.dp))
+            }
+            Text(stringResource(operationLabel(message.body)), style = MaterialTheme.typography.titleMedium)
+            message.action?.target?.let { Text(it, color = TrailsColors.TextSoft) }
+            val data = message.action?.args?.get("data") as? JsonObject
+            val fields = data?.filterKeys { it != "tripId" }.orEmpty()
+            if (fields.isNotEmpty()) Column(Modifier.fillMaxWidth().background(ChatSurface, RoundedCornerShape(8.dp)).padding(8.dp)) {
+                fields.forEach { (field, value) ->
+                    val label = fieldLabel(field)?.let { stringResource(it) } ?: field
+                    Text(label, style = MaterialTheme.typography.labelMedium)
+                    Text((value as? JsonPrimitive)?.content ?: value.toString(), style = MaterialTheme.typography.bodySmall)
                 }
             }
-            else -> {
-                val name = if (message.role == "ASSISTANT") stringResource(R.string.planner_chat_assistant)
-                else message.author ?: stringResource(R.string.planner_chat_traveler)
-                Text(name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                if (message.body.isNotBlank()) Text(message.body)
-                message.attachments.forEach { file ->
-                    TextButton(onClick = { open(file) }, enabled = !openingFile) { Text(file.filename) }
+            if (pending) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { decide(message.id, true) }, enabled = !busy) {
+                    Text(stringResource(R.string.planner_chat_apply))
                 }
-                if (message.status == "FAILED") Text(
-                    stringResource(R.string.planner_chat_error_ai),
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
+                TextButton(onClick = { decide(message.id, false) }, enabled = !busy) {
+                    Text(stringResource(R.string.planner_chat_dismiss))
+                }
+            } else message.author?.let { Text(it, color = TrailsColors.TextSoft, style = MaterialTheme.typography.labelSmall) }
         }
     }
 }

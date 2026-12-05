@@ -46,4 +46,24 @@
     <string name="planner_chat_error_file_type">Välj en JPEG-, PNG- eller WebP-bild eller en PDF.</string>
     <string name="planner_chat_error_file_open">Det gick inte att öppna bilagan.</string>
     <string name="planner_chat_file">Bilaga</string>
+    <string name="planner_chat_shared">Delad resechatt</string>
+    <string name="planner_chat_loading">Läser in konversationen…</string>
+    <string name="planner_chat_empty">Vad vill ni planera?</string>
+    <string name="planner_chat_placeholder">Fråga om den här resan…</string>
+    <string name="planner_chat_copy">Kopiera svar</string>
+    <string name="planner_chat_copied">Kopierat</string>
+    <string name="planner_chat_latest">Senaste meddelanden</string>
+    <string name="planner_chat_image">Bild</string>
+    <string name="planner_chat_waiting">Väntar på granskning</string>
+    <string name="planner_chat_file_info">%1$s · %2$s MB</string>
+    <string name="planner_chat_starter_timeline">Gå igenom tidslinjen</string>
+    <string name="planner_chat_prompt_timeline">Gå igenom vår tidslinje och visa om vi har luckor eller ont om tid mellan resor.</string>
+    <string name="planner_chat_starter_packing">Se över packningen</string>
+    <string name="planner_chat_prompt_packing">Gå igenom våra packlistor och föreslå sådant vi kan ha glömt.</string>
+    <string name="planner_chat_starter_ideas">Planera en ledig dag</string>
+    <string name="planner_chat_prompt_ideas">Titta på våra sparade idéer och föreslå vad vi kan göra en ledig dag på resan.</string>
+    <plurals name="planner_chat_pending">
+        <item quantity="one">%d förslag att granska</item>
+        <item quantity="other">%d förslag att granska</item>
+    </plurals>
 </resources>

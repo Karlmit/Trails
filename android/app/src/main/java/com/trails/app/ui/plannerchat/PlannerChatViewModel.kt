@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.trails.app.R
+import com.trails.app.auth.AuthRepository
 import com.trails.app.network.TrailsApiService
 import com.trails.app.network.PlannerChatTimeout
 import com.trails.app.network.dto.PlannerChatAttachment
@@ -19,6 +20,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -26,8 +28,14 @@ import kotlinx.coroutines.withContext
 import okhttp3.RequestBody.Companion.toRequestBody
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -48,17 +56,37 @@ data class PlannerChatState(
 
 @HiltViewModel
 class PlannerChatViewModel @Inject constructor(
-    savedState: SavedStateHandle,
+    private val savedState: SavedStateHandle,
+    authRepository: AuthRepository,
     @ApplicationContext private val context: Context,
     private val api: TrailsApiService,
     private val syncScheduler: SyncScheduler,
+    private val plannerDrafts: PlannerDrafts,
 ) : ViewModel() {
     private val tripId: String = checkNotNull(savedState["tripId"])
-    private val _state = MutableStateFlow(PlannerChatState())
+    val username = authRepository.username
+    private val _state = MutableStateFlow(PlannerChatState(draft = savedState["plannerDraft"] ?: ""))
+    private val downloads = ConcurrentHashMap<String, Mutex>()
+    private val previewSlots = Semaphore(2)
     val state = _state.asStateFlow()
     private var revision = 0
+    private var draftOwner: String? = null
 
-    fun draft(text: String) = _state.update { it.copy(draft = text.take(4000)) }
+    init {
+        viewModelScope.launch {
+            val owner = username.filterNotNull().first()
+            draftOwner = owner
+            val restored = _state.value.draft.ifEmpty { plannerDrafts.read(tripId, owner) }
+            draft(restored)
+        }
+    }
+
+    fun draft(text: String) {
+        val value = text.take(4000)
+        savedState["plannerDraft"] = value
+        draftOwner?.let { plannerDrafts.write(tripId, it, value) }
+        _state.update { it.copy(draft = value) }
+    }
 
     suspend fun refresh() {
         val order = ++revision
@@ -154,29 +182,7 @@ class PlannerChatViewModel @Inject constructor(
         _state.update { it.copy(openingFile = true, error = null) }
         viewModelScope.launch {
             try {
-                val downloaded = withContext(Dispatchers.IO) {
-                    val cache = File(context.cacheDir, "planner-chat").apply { mkdirs() }
-                    val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
-                    cache.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
-                    val suffix = when (attachment.mimeType) {
-                        "application/pdf" -> ".pdf"
-                        "image/jpeg" -> ".jpg"
-                        "image/png" -> ".png"
-                        "image/webp" -> ".webp"
-                        else -> throw IOException("Unsupported file")
-                    }
-                    val file = File.createTempFile("shared-", suffix, cache)
-                    try {
-                        api.plannerChatFile(tripId, attachment.id).use { body ->
-                            val count = file.outputStream().use { body.byteStream().copyPlannerFile(it, MAX_PLANNER_FILE_BYTES) }
-                            if (count != attachment.sizeBytes) throw IOException("Incomplete file")
-                        }
-                        file
-                    } catch (failure: Exception) {
-                        file.delete()
-                        throw failure
-                    }
-                }
+                val downloaded = cacheFile(attachment)
                 openCachedFile(context, downloaded.absolutePath, attachment.mimeType)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -184,6 +190,42 @@ class PlannerChatViewModel @Inject constructor(
                 _state.update { it.copy(error = R.string.planner_chat_error_file_open) }
             } finally {
                 _state.update { it.copy(openingFile = false) }
+            }
+        }
+    }
+
+    suspend fun preview(attachment: PlannerChatAttachment): File? = try {
+        previewSlots.withPermit { cacheFile(attachment) }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    private suspend fun cacheFile(attachment: PlannerChatAttachment): File = withContext(Dispatchers.IO) {
+        downloads.getOrPut(attachment.id) { Mutex() }.withLock {
+            val suffix = when (attachment.mimeType) {
+                "application/pdf" -> ".pdf"
+                "image/jpeg" -> ".jpg"
+                "image/png" -> ".png"
+                "image/webp" -> ".webp"
+                else -> throw IOException("Unsupported file")
+            }
+            val directory = File(context.cacheDir, "planner-chat").apply { mkdirs() }
+            val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+            directory.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
+            val target = File(directory, UUID.fromString(attachment.id).toString() + suffix)
+            if (target.isFile && target.length() == attachment.sizeBytes) return@withLock target
+            val pending = File.createTempFile("shared-", ".tmp", directory)
+            try {
+                api.plannerChatFile(tripId, attachment.id).use { body ->
+                    val count = pending.outputStream().use { body.byteStream().copyPlannerFile(it, MAX_PLANNER_FILE_BYTES) }
+                    if (count != attachment.sizeBytes) throw IOException("Incomplete file")
+                }
+                if (!pending.renameTo(target)) throw IOException("Could not save file")
+                target
+            } finally {
+                pending.delete()
             }
         }
     }
@@ -216,6 +258,7 @@ class PlannerChatViewModel @Inject constructor(
                     } ?: "request_failed"
                 }
                 val sent = request.type == "message" && (code == null || code == "ai_unavailable")
+                if (sent) draft("")
                 _state.update {
                     it.copy(
                         draft = if (sent) "" else it.draft,

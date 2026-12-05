@@ -46,4 +46,24 @@
     <string name="planner_chat_error_file_type">Choose a JPEG, PNG, WebP image or PDF.</string>
     <string name="planner_chat_error_file_open">Could not open the attachment.</string>
     <string name="planner_chat_file">Attachment</string>
+    <string name="planner_chat_shared">Shared trip chat</string>
+    <string name="planner_chat_loading">Loading conversation…</string>
+    <string name="planner_chat_empty">What would you like to plan?</string>
+    <string name="planner_chat_placeholder">Ask about this trip…</string>
+    <string name="planner_chat_copy">Copy reply</string>
+    <string name="planner_chat_copied">Copied</string>
+    <string name="planner_chat_latest">Latest messages</string>
+    <string name="planner_chat_image">Image</string>
+    <string name="planner_chat_waiting">Needs review</string>
+    <string name="planner_chat_file_info">%1$s · %2$s MB</string>
+    <string name="planner_chat_starter_timeline">Review the itinerary</string>
+    <string name="planner_chat_prompt_timeline">Review our timeline and point out any gaps or tight connections.</string>
+    <string name="planner_chat_starter_packing">Review packing</string>
+    <string name="planner_chat_prompt_packing">Check our packing lists and suggest anything we might have forgotten.</string>
+    <string name="planner_chat_starter_ideas">Plan a free day</string>
+    <string name="planner_chat_prompt_ideas">Look at our saved ideas and suggest how to spend a free day on this trip.</string>
+    <plurals name="planner_chat_pending">
+        <item quantity="one">%d proposal to review</item>
+        <item quantity="other">%d proposals to review</item>
+    </plurals>
 </resources>

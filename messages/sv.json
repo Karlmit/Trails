@@ -633,6 +633,39 @@
       "ai_unavailable": "Planeraren kunde inte svara. Försök igen eller kontrollera serverns OpenAI-inställningar.",
       "not_configured": "Serverägaren behöver konfigurera OpenAI för chatten."
     },
+    "newReply": "Nytt svar från planeringsassistenten.",
+    "descriptionShort": "Delad resechatt",
+    "loading": "Läser in konversationen…",
+    "emptyHeading": "Vad vill ni planera?",
+    "placeholder": "Fråga om den här resan…",
+    "copy": "Kopiera svar",
+    "copied": "Kopierat",
+    "copyFailed": "Kunde inte kopiera. Markera svaret för att kopiera det.",
+    "latest": "Senaste meddelanden",
+    "image": "Bild",
+    "sendShortcut": "Skicka med Ctrl eller Kommando + Enter",
+    "reviewCount": "{count, plural, one {# förslag att granska} other {# förslag att granska}}",
+    "badges": {
+      "PENDING": "Väntar på granskning",
+      "APPLYING": "Sparar",
+      "APPLIED": "Genomförd",
+      "DISMISSED": "Avvisad",
+      "FAILED": "Misslyckad"
+    },
+    "starters": {
+      "timeline": {
+        "label": "Gå igenom tidslinjen",
+        "prompt": "Gå igenom vår tidslinje och visa om vi har luckor eller ont om tid mellan resor."
+      },
+      "packing": {
+        "label": "Se över packningen",
+        "prompt": "Gå igenom våra packlistor och föreslå sådant vi kan ha glömt."
+      },
+      "ideas": {
+        "label": "Planera en ledig dag",
+        "prompt": "Titta på våra sparade idéer och föreslå vad vi kan göra en ledig dag på resan."
+      }
+    },
     "operations": {
       "create_timeline_entry": "Lägg till tidslinjehändelse",
       "update_timeline_entry": "Ändra tidslinjehändelse",
