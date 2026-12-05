@@ -45,6 +45,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.trails.app.R
 import com.trails.app.ui.settings.SettingsScreen
+import com.trails.app.ui.plannerchat.PlannerChatScreen
 import com.trails.app.ui.blog.BlogDetailScreen
 import com.trails.app.ui.blog.BlogEditScreen
 import com.trails.app.ui.blog.BlogListScreen
@@ -293,6 +294,16 @@ fun TrailsNavHost(
                     navController.navigate(route)
                 })
             }
+        }
+
+        composable(
+            route = "trip/{$ARG_TRIP_ID}/${TripTab.PLANNER_CHAT.route}",
+            arguments = listOf(navArgument(ARG_TRIP_ID) { type = NavType.StringType }),
+        ) { entry ->
+            val tripId = entry.arguments?.getString(ARG_TRIP_ID).orEmpty()
+            TripDrawerScaffold(
+                tripId, TripTab.PLANNER_CHAT, stringResource(R.string.planner_chat_title), navController,
+            ) { padding -> PlannerChatScreen(padding) }
         }
 
         composable(

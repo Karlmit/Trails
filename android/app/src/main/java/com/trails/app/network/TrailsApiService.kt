@@ -22,6 +22,8 @@ import com.trails.app.network.dto.LoginRequest
 import com.trails.app.network.dto.LoginResponse
 import com.trails.app.network.dto.MoveDirectionRequest
 import com.trails.app.network.dto.NoteEntryRequest
+import com.trails.app.network.dto.PlannerChatPage
+import com.trails.app.network.dto.PlannerChatRequest
 import com.trails.app.network.dto.PhotoDto
 import com.trails.app.network.dto.BlogPhotoUploadDto
 import com.trails.app.network.dto.PhotoUrlRequest
@@ -68,6 +70,20 @@ interface TrailsApiService {
 
     @GET("api/v1/trips")
     suspend fun listTrips(): List<TripDto>
+
+    @GET("api/v1/trips/{id}/planner-chat")
+    suspend fun plannerChat(
+        @Path("id") id: String,
+        @Query("before") before: String? = null,
+        @Query("watch") watch: String? = null,
+    ): PlannerChatPage
+
+    @POST("api/v1/trips/{id}/planner-chat")
+    suspend fun postPlannerChat(
+        @Path("id") id: String,
+        @Body body: PlannerChatRequest,
+        @Tag timeout: PlannerChatTimeout,
+    ): Response<JsonObject>
 
     @POST("api/v1/trips")
     suspend fun createTrip(@Body body: TripRequest): TripDto

@@ -25,6 +25,7 @@ export function TripTabs({ tripId, viewer }: { tripId: string; viewer: 'user' | 
   const allTabs = [
     { href: `/trips/${tripId}/timeline`, key: 'timeline', label: t('tabTimeline') },
     { href: `/trips/${tripId}/sections`, key: 'sections', label: t('tabSections') },
+    { href: `/trips/${tripId}/planner-chat`, key: 'plannerChat', label: t('tabPlannerChat') },
     { href: `/trips/${tripId}/ideas`, key: 'ideas', label: t('tabIdeas') },
     { href: `/trips/${tripId}/checklists`, key: 'checklists', label: t('tabChecklists') },
     { href: `/trips/${tripId}/important-info`, key: 'importantInfo', label: t('tabImportantInfo') },

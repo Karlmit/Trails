@@ -73,6 +73,7 @@
     "statusUpcoming": "Upcoming",
     "statusActive": "Active",
     "statusCompleted": "Completed",
+    "tabPlannerChat": "Planner chat",
     "tabTimeline": "Timeline",
     "tabSections": "Sections",
     "tabIdeas": "Ideas",
@@ -596,6 +597,63 @@
     "all": "All",
     "filterButton": "Filter",
     "clearFilters": "Clear filters"
+  },
+  "plannerChat": {
+    "title": "Planner chat",
+    "description": "Shared with signed-in travelers. Messages and relevant trip details are sent to OpenAI. You review every proposed change in Trails.",
+    "notConfigured": "The server owner needs to configure OpenAI for this chat.",
+    "loadError": "Could not load the chat. Check your connection and server version.",
+    "retry": "Try again",
+    "earlier": "Load earlier messages",
+    "traveler": "Traveler",
+    "assistant": "Trails assistant",
+    "proposal": "Proposed change",
+    "apply": "Apply change",
+    "dismiss": "Dismiss",
+    "thinking": "The planner is working…",
+    "message": "Message",
+    "send": "Send",
+    "errorAi": "The planner could not respond. Try again or check the server’s OpenAI configuration.",
+    "statuses": {
+      "APPLYING": "Applying…",
+      "APPLIED": "Applied",
+      "DISMISSED": "Dismissed",
+      "FAILED": "Could not apply. Ask the planner for a fresh proposal."
+    },
+    "errors": {
+      "request_failed": "The chat request failed. Check the conversation before retrying.",
+      "chat_busy": "Another message is being processed. Try again in a moment.",
+      "already_handled": "This proposal has already been handled.",
+      "change_failed": "Could not apply. Ask the planner for a fresh proposal.",
+      "ai_unavailable": "The planner could not respond. Try again or check the server’s OpenAI configuration.",
+      "not_configured": "The server owner needs to configure OpenAI for this chat."
+    },
+    "operations": {
+      "create_timeline_entry": "Add timeline entry",
+      "update_timeline_entry": "Edit timeline entry",
+      "delete_timeline_entry": "Remove timeline entry",
+      "create_idea": "Add idea",
+      "update_idea": "Edit idea",
+      "delete_idea": "Remove idea",
+      "create_section": "Add section",
+      "update_section": "Edit section",
+      "delete_section": "Remove section",
+      "create_checklist": "Add checklist",
+      "update_checklist": "Edit checklist",
+      "delete_checklist": "Remove checklist",
+      "create_checklist_item": "Add checklist item",
+      "update_checklist_item": "Edit checklist item",
+      "delete_checklist_item": "Remove checklist item"
+    },
+    "fields": {
+      "title": "Title",
+      "name": "Name",
+      "text": "Text",
+      "startAt": "Start",
+      "startDate": "Start date",
+      "endAt": "End",
+      "endDate": "End date"
+    }
   },
   "plannerConsent": {
     "title": "Connect Trails to your travel planner",

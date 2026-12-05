@@ -1,0 +1,156 @@
+import type { NextRequest } from 'next/server';
+import type { Prisma } from '@prisma/client';
+import { z } from 'zod';
+import { getUserFromApiRequest } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+import { isUuid } from '@/lib/uuid';
+import { generatePlannerReply, plannerChatKey } from '@/lib/planner/chat-ai';
+import { chatActionSchema, prepareChatAction } from '@/lib/planner/chat-tools';
+import { plannerTools } from '@/lib/planner/tools';
+
+export const maxDuration = 65;
+type Context = { params: Promise<{ tripId: string }> };
+const author = { select: { username: true } } as const;
+const orderBy = [{ createdAt: 'desc' }, { id: 'desc' }] as const;
+const requestSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('message'), id: z.string().uuid(), text: z.string().trim().min(1).max(4000) }),
+  z.object({ type: z.enum(['apply', 'dismiss']), id: z.string().uuid() }),
+]);
+
+function reply(data: unknown, status = 200) {
+  return Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
+}
+
+async function chatAccess(request: NextRequest, context: Context) {
+  const user = await getUserFromApiRequest(request);
+  if (!user) return { error: reply({ error: 'unauthorized' }, 401) } as const;
+  const { tripId } = await context.params;
+  const trip = isUuid(tripId) && await prisma.trip.findUnique({
+    where: { id: tripId },
+    select: { id: true, name: true, timezone: true, startDate: true, endDate: true },
+  });
+  if (!trip) return { error: reply({ error: 'not_found' }, 404) } as const;
+  return { user, trip } as const;
+}
+
+export async function GET(request: NextRequest, context: Context) {
+  const access = await chatAccess(request, context);
+  if (access.error) return access.error;
+  const before = request.nextUrl.searchParams.get('before');
+  const tripId = access.trip.id;
+  const cursor = before && isUuid(before) ? await prisma.plannerChatMessage.findFirst({
+    where: { tripId, id: before }, select: { id: true },
+  }) : null;
+  if (before && !cursor) return reply({ error: 'not_found' }, 404);
+  const watch = (request.nextUrl.searchParams.get('watch') ?? '').split(',').filter(isUuid).slice(0, 60);
+  const recent = await prisma.plannerChatMessage.findMany({
+    where: { tripId }, orderBy: [...orderBy], take: 61,
+    ...(cursor ? { cursor, skip: 1 } : {}),
+    include: { author },
+  });
+  return reply({
+    enabled: !!plannerChatKey(),
+    messages: recent.slice(0, 60).reverse().map(({ id, role, body, action, status, author, createdAt }) => ({
+      id, role, body, action, status, author: author?.username ?? null, createdAt,
+    })),
+    hasEarlier: recent.length > 60,
+    changes: watch.length ? (await prisma.plannerChatMessage.findMany({
+      where: { tripId, id: { in: watch }, role: 'CHANGE' },
+      select: { id: true, status: true, author },
+    })).map(({ id, status, author }) => ({ id, status, author: author?.username ?? null })) : [],
+  });
+}
+
+export async function POST(request: NextRequest, context: Context) {
+  // Browser requests use same-origin cookies. Native clients use the Trails bearer session.
+  if (request.headers.get('sec-fetch-site') === 'cross-site' ||
+      request.headers.get('content-type')?.split(';')[0] !== 'application/json') {
+    return reply({ error: 'invalid_request' }, 400);
+  }
+  const access = await chatAccess(request, context);
+  if (access.error) return access.error;
+  const { trip, user } = access;
+  const parsed = requestSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return reply({ error: 'invalid_request' }, 400);
+  const input = parsed.data;
+
+  if (input.type !== 'message') {
+    // Writers use the existing Trails operation, with its own transaction and
+    // file handling. Keep the claim durable before calling it so a lost reply
+    // can never replay a write. Serialize proposals within the trip.
+    return prisma.$transaction(async (tx) => {
+      const [lock] = await tx.$queryRaw<{ acquired: boolean }[]>`
+        SELECT pg_try_advisory_xact_lock(hashtextextended(${'trails-chat-changes:' + trip.id}, 0)) AS acquired
+      `;
+      if (!lock?.acquired) return reply({ error: 'chat_busy' }, 409);
+
+      const message = await prisma.plannerChatMessage.findFirst({
+        where: { id: input.id, tripId: trip.id, role: 'CHANGE', status: 'PENDING' },
+      });
+      if (!message) return reply({ error: 'already_handled' }, 409);
+      const claim = await prisma.plannerChatMessage.updateMany({
+        where: { id: message.id, status: 'PENDING' },
+        data: { status: input.type === 'dismiss' ? 'DISMISSED' : 'APPLYING', authorId: user.id },
+      });
+      if (claim.count === 0) return reply({ error: 'already_handled' }, 409);
+      if (input.type === 'dismiss') return reply({ ok: true });
+
+      let success = false;
+      try {
+        const proposed = chatActionSchema.parse(message.action);
+        const current = await prepareChatAction(trip.id, proposed.name, proposed.args);
+        if (current && current.version === proposed.version) {
+          const tool = plannerTools.get(current.name)!;
+          const result = await tool.call(user, request.nextUrl.origin, current.args);
+          success = !result.isError;
+        }
+      } catch (error) {
+        console.error('Could not apply a planner chat change', error instanceof Error ? error.name : 'Unknown');
+      }
+      await prisma.plannerChatMessage.update({
+        where: { id: message.id }, data: { status: success ? 'APPLIED' : 'FAILED' },
+      });
+      return success ? reply({ ok: true }) : reply({ error: 'change_failed' }, 409);
+    }, { timeout: 15_000 });
+  }
+
+  const key = plannerChatKey();
+  if (!key) return reply({ error: 'not_configured' }, 503);
+  const submitted = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'trails-chat:' + trip.id}, 0))::text`;
+    const recent = new Date(Date.now() - 70_000);
+    const existing = await tx.plannerChatMessage.findFirst({
+      where: { OR: [{ id: input.id }, { tripId: trip.id, role: 'USER', status: 'APPLYING', createdAt: { gte: recent } }] },
+      select: { id: true },
+    });
+    if (existing) return null;
+    return tx.plannerChatMessage.create({
+      data: { id: input.id, tripId: trip.id, authorId: user.id, role: 'USER', body: input.text, status: 'APPLYING' },
+      include: { author },
+    });
+  });
+  if (!submitted) return reply({ error: 'chat_busy' }, 409);
+
+  try {
+    const history = await prisma.plannerChatMessage.findMany({
+      where: { tripId: trip.id, id: { not: submitted.id }, role: { in: ['USER', 'ASSISTANT'] } },
+      orderBy: [...orderBy], take: 19, include: { author },
+    });
+    const result = await generatePlannerReply(trip, [...history.reverse(), submitted], key);
+    const records: Prisma.PlannerChatMessageCreateManyInput[] = result.proposals.map((action) => ({
+      tripId: trip.id, role: 'CHANGE', body: action.name, status: 'PENDING', action: action as Prisma.InputJsonObject,
+    }));
+    if (result.text) records.unshift({ tripId: trip.id, role: 'ASSISTANT', body: result.text });
+    await prisma.$transaction([
+      prisma.plannerChatMessage.createMany({
+        data: records.map((record, index) => ({ ...record, createdAt: new Date(Date.now() + index) })),
+      }),
+      prisma.plannerChatMessage.update({ where: { id: submitted.id }, data: { status: null } }),
+    ]);
+    return reply({ ok: true });
+  } catch (error) {
+    console.error('Could not generate a planner reply', error instanceof Error ? error.message.split('\n')[0].slice(0, 120) : 'Unknown');
+    await prisma.plannerChatMessage.update({ where: { id: submitted.id }, data: { status: 'FAILED' } });
+    return reply({ error: 'ai_unavailable' }, 502);
+  }
+}

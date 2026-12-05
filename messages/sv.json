@@ -73,6 +73,7 @@
     "statusUpcoming": "Kommande",
     "statusActive": "Aktiv",
     "statusCompleted": "Avslutad",
+    "tabPlannerChat": "Planeringschatt",
     "tabTimeline": "Tidslinje",
     "tabSections": "Sektioner",
     "tabIdeas": "Idéer",
@@ -596,6 +597,63 @@
     "all": "Alla",
     "filterButton": "Filtrera",
     "clearFilters": "Rensa filter"
+  },
+  "plannerChat": {
+    "title": "Planeringschatt",
+    "description": "Delas med inloggade resenärer. Meddelanden och relevanta resedetaljer skickas till OpenAI. Du granskar varje förslag i Trails.",
+    "notConfigured": "Serverägaren behöver konfigurera OpenAI för chatten.",
+    "loadError": "Det gick inte att läsa in chatten. Kontrollera anslutningen och serverversionen.",
+    "retry": "Försök igen",
+    "earlier": "Visa tidigare meddelanden",
+    "traveler": "Resenär",
+    "assistant": "Trails assistent",
+    "proposal": "Förslag",
+    "apply": "Godkänn ändring",
+    "dismiss": "Avvisa",
+    "thinking": "Planeraren arbetar…",
+    "message": "Meddelande",
+    "send": "Skicka",
+    "errorAi": "Planeraren kunde inte svara. Försök igen eller kontrollera serverns OpenAI-inställningar.",
+    "statuses": {
+      "APPLYING": "Sparar…",
+      "APPLIED": "Genomförd",
+      "DISMISSED": "Avvisad",
+      "FAILED": "Ändringen kunde inte sparas. Be planeraren om ett nytt förslag."
+    },
+    "errors": {
+      "request_failed": "Begäran misslyckades. Kontrollera chatten innan du försöker igen.",
+      "chat_busy": "Ett annat meddelande behandlas. Försök igen om en stund.",
+      "already_handled": "Förslaget har redan hanterats.",
+      "change_failed": "Ändringen kunde inte sparas. Be planeraren om ett nytt förslag.",
+      "ai_unavailable": "Planeraren kunde inte svara. Försök igen eller kontrollera serverns OpenAI-inställningar.",
+      "not_configured": "Serverägaren behöver konfigurera OpenAI för chatten."
+    },
+    "operations": {
+      "create_timeline_entry": "Lägg till tidslinjehändelse",
+      "update_timeline_entry": "Ändra tidslinjehändelse",
+      "delete_timeline_entry": "Ta bort tidslinjehändelse",
+      "create_idea": "Lägg till idé",
+      "update_idea": "Ändra idé",
+      "delete_idea": "Ta bort idé",
+      "create_section": "Lägg till etapp",
+      "update_section": "Ändra etapp",
+      "delete_section": "Ta bort etapp",
+      "create_checklist": "Lägg till checklista",
+      "update_checklist": "Ändra checklista",
+      "delete_checklist": "Ta bort checklista",
+      "create_checklist_item": "Lägg till punkt",
+      "update_checklist_item": "Ändra punkt",
+      "delete_checklist_item": "Ta bort punkt"
+    },
+    "fields": {
+      "title": "Titel",
+      "name": "Namn",
+      "text": "Text",
+      "startAt": "Start",
+      "startDate": "Startdatum",
+      "endAt": "Slut",
+      "endDate": "Slutdatum"
+    }
   },
   "plannerConsent": {
     "title": "Anslut Trails till din reseplanerare",

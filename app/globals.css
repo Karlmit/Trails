@@ -2523,3 +2523,17 @@ body.has-notify-bar .page:has(.fab) {
 .rte-layout-video {
   width: 100%;
 }
+
+.planner-chat { max-width: 760px; }
+.planner-chat-log { display: grid; gap: 12px; list-style: none; padding: 0; margin: 20px 0; }
+.planner-chat-message { padding: clamp(12px, 3vw, 20px); overflow-wrap: anywhere; min-width: 0; }
+.planner-chat-user { margin-inline-start: clamp(10px, 5vw, 44px); }
+.planner-chat-assistant { margin-inline-end: clamp(10px, 5vw, 44px); background: var(--color-surface); }
+.planner-chat-change { border-inline-start: 4px solid var(--color-brand-accent); }
+.planner-chat-message-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.planner-chat-message-meta time { color: var(--color-text-soft); font-size: .8rem; }
+.planner-chat-text, .planner-chat-message dd { white-space: pre-wrap; }
+.planner-chat-message dd { margin-inline-start: 0; }
+.planner-chat-message dt { font-weight: 600; }
+.planner-chat-compose { display: grid; justify-items: start; gap: 8px; padding-block-end: 20px; }
+.planner-chat-compose textarea { width: 100%; font: inherit; }

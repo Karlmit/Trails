@@ -3,6 +3,7 @@ package com.trails.app.di
 import com.trails.app.auth.TokenStore
 import com.trails.app.network.AuthInterceptor
 import com.trails.app.network.BlogPublishTimeout
+import com.trails.app.network.PlannerChatTimeout
 import com.trails.app.network.TrailsApiService
 import dagger.Module
 import dagger.Provides
@@ -37,6 +38,7 @@ object NetworkModule {
     fun provideOkHttpClient(tokenStore: TokenStore): OkHttpClient =
         OkHttpClient.Builder()
             .addInterceptor(BlogPublishTimeout)
+            .addInterceptor(PlannerChatTimeout)
             .addInterceptor(AuthInterceptor(tokenStore))
             .addInterceptor(HttpLoggingInterceptor().apply { level = HttpLoggingInterceptor.Level.BASIC })
             .build()

@@ -12,6 +12,7 @@ import com.trails.app.R
 // TripListScreen's per-card button instead of from this drawer.
 enum class TripTab(@StringRes val labelRes: Int, val route: String) {
     TIMELINE(R.string.shell_title_timeline, "timeline"),
+    PLANNER_CHAT(R.string.planner_chat_title, "planner-chat"),
     IDEAS(R.string.shell_title_ideas, "ideas"),
     CHECKLISTS(R.string.shell_title_checklists, "checklists"),
     DOCUMENTS(R.string.shell_title_documents, "documents"),

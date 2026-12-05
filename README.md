@@ -81,6 +81,12 @@ permanently the moment that account exists — there's no public registration
 after that. Every other authenticated User has full access to every Trip;
 Trails is built for one trusted household, not multiple isolated accounts.
 
+### Shared planner chat
+
+Open **Planner chat** in a trip on Android or the website. Signed-in travelers see the same conversation with their Trails usernames. The planner can read shared timeline entries, ideas, sections and checklists and propose changes for a traveler to approve.
+
+Set `TRAILS_CHAT_OPENAI_API_KEY` on the Trails server and restart its container. On Unraid, add it as a variable in the Trails container settings. The optional `TRAILS_CHAT_OPENAI_MODEL` variable defaults to `gpt-4.1-mini`. Requests use the configured OpenAI API account. Trails stores the shared history in its database and sends recent messages and relevant planning data to OpenAI when someone sends a message.
+
 ### ChatGPT travel planner
 
 Trails can expose a trip-planning API to a supported ChatGPT workspace. [Download the shared Project instructions and connection guide](docs/travel-planner.md).

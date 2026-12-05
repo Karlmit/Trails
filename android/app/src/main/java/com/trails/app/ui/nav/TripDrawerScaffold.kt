@@ -1,6 +1,9 @@
 package com.trails.app.ui.nav
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
@@ -92,69 +95,71 @@ fun TripDrawerScaffold(
                 drawerContainerColor = TrailsColors.Canvas,
                 drawerShape = TrailsShapes.Sheet,
             ) {
-                trip?.let { t ->
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            t.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TrailsColors.Brand,
-                            modifier = Modifier.weight(1f),
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    trip?.let { t ->
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                t.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TrailsColors.Brand,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TripStatusBadge(t.status)
+                        }
+                        HorizontalDivider()
+                    }
+                    NavigationDrawerItem(
+                        label = { Text(stringResource(R.string.shell_drawer_all_trips)) },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            // The only deliberate escape hatch back to the trip
+                            // list -- Timeline is always present below whatever
+                            // screen this drawer was opened from (see class doc),
+                            // so popping up to it before pushing "trips" clears
+                            // this Trip's entire backstack rather than leaving it
+                            // dangling underneath.
+                            navController.navigate(ROUTE_TRIPS) { popUpTo(timelineRoute) { inclusive = true } }
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                    )
+                    HorizontalDivider()
+                    TripTab.entries.forEach { tab ->
+                        NavigationDrawerItem(
+                            label = { Text(stringResource(tab.labelRes)) },
+                            selected = tab == currentTab,
+                            onClick = { navigateTo(tab.route) },
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                            colors = androidx.compose.material3.NavigationDrawerItemDefaults.colors(
+                                selectedContainerColor = TrailsColors.BrandMint,
+                                selectedTextColor = TrailsColors.BrandDeep,
+                                selectedIconColor = TrailsColors.BrandDeep,
+                            ),
                         )
-                        TripStatusBadge(t.status)
+                    }
+                    if (trip?.status == "ACTIVE") {
+                        HorizontalDivider()
+                        NavigationDrawerItem(
+                            label = { Text(stringResource(R.string.shell_travel_mode)) },
+                            selected = false,
+                            onClick = { navigateTo("travel-mode") },
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                        )
                     }
                     HorizontalDivider()
-                }
-                NavigationDrawerItem(
-                    label = { Text(stringResource(R.string.shell_drawer_all_trips)) },
-                    selected = false,
-                    onClick = {
-                        scope.launch { drawerState.close() }
-                        // The only deliberate escape hatch back to the trip
-                        // list -- Timeline is always present below whatever
-                        // screen this drawer was opened from (see class doc),
-                        // so popping up to it before pushing "trips" clears
-                        // this Trip's entire backstack rather than leaving it
-                        // dangling underneath.
-                        navController.navigate(ROUTE_TRIPS) { popUpTo(timelineRoute) { inclusive = true } }
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                )
-                HorizontalDivider()
-                TripTab.entries.forEach { tab ->
                     NavigationDrawerItem(
-                        label = { Text(stringResource(tab.labelRes)) },
-                        selected = tab == currentTab,
-                        onClick = { navigateTo(tab.route) },
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                        colors = androidx.compose.material3.NavigationDrawerItemDefaults.colors(
-                            selectedContainerColor = TrailsColors.BrandMint,
-                            selectedTextColor = TrailsColors.BrandDeep,
-                            selectedIconColor = TrailsColors.BrandDeep,
-                        ),
-                    )
-                }
-                if (trip?.status == "ACTIVE") {
-                    HorizontalDivider()
-                    NavigationDrawerItem(
-                        label = { Text(stringResource(R.string.shell_travel_mode)) },
+                        label = { Text(stringResource(R.string.drawer_settings)) },
                         selected = false,
-                        onClick = { navigateTo("travel-mode") },
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            navController.navigate(ROUTE_SETTINGS)
+                        },
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                     )
                 }
-                HorizontalDivider()
-                NavigationDrawerItem(
-                    label = { Text(stringResource(R.string.drawer_settings)) },
-                    selected = false,
-                    onClick = {
-                        scope.launch { drawerState.close() }
-                        navController.navigate(ROUTE_SETTINGS)
-                    },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                )
             }
         },
     ) {
