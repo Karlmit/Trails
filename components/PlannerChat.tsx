@@ -40,6 +40,8 @@ function replyText(text: string): ReactNode {
 
 export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string }) {
   const t = useTranslations('plannerChat');
+  const shared = useTranslations('shared');
+  const ideas = useTranslations('tripIdeas');
   const locale = useLocale();
   const url = '/api/v1/trips/' + tripId + '/planner-chat';
   const [messages, setMessages] = useState<Message[]>([]);
@@ -235,6 +237,20 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
   const timeFormat = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' });
   const waiting = messages.filter((message) => message.role === 'CHANGE' && message.status === 'PENDING');
   const bytesFormat = new Intl.NumberFormat(locale, { style: 'unit', unit: 'megabyte', maximumFractionDigits: 1 });
+  function fieldValue(field: string, value: unknown): string {
+    if (value === null) return t('cleared');
+    if (typeof value === 'boolean') return t(value ? 'yes' : 'no');
+    if (typeof value !== 'string') return JSON.stringify(value);
+    if ((field === 'priority' || field === 'weatherSuitability') && ideas.has(field + '.' + value)) {
+      return ideas(field + '.' + value);
+    }
+    const group = field === 'subtype' ? 'entrySubtype' : field;
+    if ((field === 'entryType' || field === 'subtype') && shared.has(group + '.' + value)) {
+      return shared(group + '.' + value);
+    }
+    return /^(startAt|endAt)$/.test(field) ? value.replace('T', ' ') : value;
+  }
+
   return (
     <main className="page planner-chat">
       <section className="planner-chat-panel" aria-labelledby="planner-chat-title">
@@ -295,8 +311,8 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
                     {message.action?.target && <p className="planner-chat-target">{message.action.target}</p>}
                     {!!visibleFields(message.action?.args.data).length && <dl className="planner-chat-fields">
                       {visibleFields(message.action?.args.data).map(([field, value]) => (
-                        <div key={field}><dt>{t.has('fields.' + field) ? t('fields.' + field) : field}</dt>
-                          <dd>{typeof value === 'string' ? value : JSON.stringify(value)}</dd></div>
+                        <div key={field}><dt>{t.has('fields.' + field) ? t('fields.' + field) : field.replace(/([a-z])([A-Z])/g, '$1 $2')}</dt>
+                          <dd>{fieldValue(field, value)}</dd></div>
                       ))}
                     </dl>}
                     {status === 'PENDING' ? <div className="planner-chat-actions">

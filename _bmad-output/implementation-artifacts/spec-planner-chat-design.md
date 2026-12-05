@@ -29,3 +29,4 @@ Make the shared travel chat easier to read and operate on the website and Androi
 - Separated Android image previews by attachment and capped preview concurrency so a manual PDF download can proceed independently.
 - Used scroll offset as well as item position for Android's jump control.
 - Added a polite web announcement for new replies without reannouncing loaded history.
+- Verified 320, 390 and 1280 pixel layouts with two browser accounts. The mobile review led to a shorter conversation viewport and localized proposal fields, choices and cleared values.

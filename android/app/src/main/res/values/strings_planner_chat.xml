@@ -66,4 +66,18 @@
         <item quantity="one">%d förslag att granska</item>
         <item quantity="other">%d förslag att granska</item>
     </plurals>
+    <string name="planner_chat_entry_type">Typ</string>
+    <string name="planner_chat_subtype">Kategori</string>
+    <string name="planner_chat_checked">Klart</string>
+    <string name="planner_chat_category">Kategori</string>
+    <string name="planner_chat_description_field">Beskrivning</string>
+    <string name="planner_chat_location_name">Plats</string>
+    <string name="planner_chat_location_address">Adress</string>
+    <string name="planner_chat_start_timezone">Startens tidszon</string>
+    <string name="planner_chat_end_timezone">Slutets tidszon</string>
+    <string name="planner_chat_note">Anteckning</string>
+    <string name="planner_chat_weather">Väder</string>
+    <string name="planner_chat_cleared">Rensas</string>
+    <string name="planner_chat_yes">Ja</string>
+    <string name="planner_chat_no">Nej</string>
 </resources>

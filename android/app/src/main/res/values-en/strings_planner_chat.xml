@@ -66,4 +66,18 @@
         <item quantity="one">%d proposal to review</item>
         <item quantity="other">%d proposals to review</item>
     </plurals>
+    <string name="planner_chat_entry_type">Type</string>
+    <string name="planner_chat_subtype">Category</string>
+    <string name="planner_chat_checked">Done</string>
+    <string name="planner_chat_category">Category</string>
+    <string name="planner_chat_description_field">Description</string>
+    <string name="planner_chat_location_name">Place</string>
+    <string name="planner_chat_location_address">Address</string>
+    <string name="planner_chat_start_timezone">Start time zone</string>
+    <string name="planner_chat_end_timezone">End time zone</string>
+    <string name="planner_chat_note">Note</string>
+    <string name="planner_chat_weather">Weather</string>
+    <string name="planner_chat_cleared">Cleared</string>
+    <string name="planner_chat_yes">Yes</string>
+    <string name="planner_chat_no">No</string>
 </resources>

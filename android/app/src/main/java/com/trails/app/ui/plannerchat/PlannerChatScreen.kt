@@ -75,6 +75,8 @@ import com.trails.app.R
 import com.trails.app.network.dto.PlannerChatAttachment
 import com.trails.app.network.dto.PlannerChatMessage
 import com.trails.app.ui.theme.TrailsColors
+import com.trails.app.ui.timeline.graph.entryTypeLabelResolved
+import com.trails.app.ui.timeline.graph.subtypeLabelResolved
 import java.io.File
 import java.text.NumberFormat
 import java.time.Instant
@@ -83,7 +85,10 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.JsonPrimitive
 
 private val PartnerBubble = Color(0xFFEEF0F7)
@@ -433,9 +438,9 @@ private fun ProposalCard(
             val fields = data?.filterKeys { it != "tripId" }.orEmpty()
             if (fields.isNotEmpty()) Column(Modifier.fillMaxWidth().background(ChatSurface, RoundedCornerShape(8.dp)).padding(8.dp)) {
                 fields.forEach { (field, value) ->
-                    val label = fieldLabel(field)?.let { stringResource(it) } ?: field
+                    val label = fieldLabel(field)?.let { stringResource(it) } ?: field.replace(Regex("([a-z])([A-Z])"), "$1 $2")
                     Text(label, style = MaterialTheme.typography.labelMedium)
-                    Text((value as? JsonPrimitive)?.content ?: value.toString(), style = MaterialTheme.typography.bodySmall)
+                    Text(proposalValue(field, value), style = MaterialTheme.typography.bodySmall)
                 }
             }
             if (pending) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -470,10 +475,54 @@ private fun operationLabel(operation: String): Int = when (operation) {
     else -> R.string.planner_chat_proposal
 }
 
+@Composable
+private fun proposalValue(field: String, value: JsonElement): String {
+    if (value is JsonNull) return stringResource(R.string.planner_chat_cleared)
+    if (value !is JsonPrimitive) return value.toString()
+    val content = value.content
+    if (!value.isString) value.booleanOrNull?.let {
+        return stringResource(if (it) R.string.planner_chat_yes else R.string.planner_chat_no)
+    }
+    val localized = when (field) {
+        "priority" -> when (content) {
+            "MUST_DO" -> R.string.idea_priority_must_do
+            "WOULD_LIKE" -> R.string.idea_priority_would_like
+            "MAYBE" -> R.string.idea_priority_maybe
+            else -> null
+        }
+        "weatherSuitability" -> when (content) {
+            "INDOOR" -> R.string.idea_weather_indoor
+            "OUTDOOR" -> R.string.idea_weather_outdoor
+            "EITHER" -> R.string.idea_weather_either
+            else -> null
+        }
+        else -> null
+    }
+    if (localized != null) return stringResource(localized)
+    return when (field) {
+        "entryType" -> entryTypeLabelResolved(content)
+        "subtype" -> subtypeLabelResolved(content)
+        "startAt", "endAt" -> content.replace('T', ' ')
+        else -> content
+    }
+}
+
 @StringRes
 private fun fieldLabel(field: String): Int? = when (field) {
     "title", "name" -> R.string.planner_chat_field_title
     "text" -> R.string.planner_chat_field_text
+    "priority" -> R.string.idea_edit_label_priority
+    "weatherSuitability" -> R.string.planner_chat_weather
+    "entryType" -> R.string.planner_chat_entry_type
+    "subtype" -> R.string.planner_chat_subtype
+    "checked" -> R.string.planner_chat_checked
+    "category" -> R.string.planner_chat_category
+    "description" -> R.string.planner_chat_description_field
+    "locationName" -> R.string.planner_chat_location_name
+    "locationAddress" -> R.string.planner_chat_location_address
+    "startTimezone" -> R.string.planner_chat_start_timezone
+    "endTimezone" -> R.string.planner_chat_end_timezone
+    "note" -> R.string.planner_chat_note
     "startAt", "startDate" -> R.string.planner_chat_field_start
     "endAt", "endDate" -> R.string.planner_chat_field_end
     else -> null
