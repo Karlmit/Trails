@@ -2,6 +2,8 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { chatFileTypes, maxChatFileBytes, maxChatFileTotalBytes, maxChatFiles } from '@/lib/planner/chat-attachment-limits';
+
 
 interface Message {
   id: string;
@@ -10,6 +12,7 @@ interface Message {
   author: string | null;
   status: string | null;
   createdAt: string;
+  attachments?: { id: string; filename: string; mimeType: string; sizeBytes: number }[];
   action: { target?: string; args: { data?: Record<string, unknown> } } | null;
 }
 
@@ -33,6 +36,7 @@ export function PlannerChat({ tripId }: { tripId: string }) {
   const [more, setMore] = useState(false);
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [draft, setDraft] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [sendError, setSendError] = useState('');
   const [loadError, setLoadError] = useState(false);
@@ -109,15 +113,27 @@ export function PlannerChat({ tripId }: { tripId: string }) {
     setBusy(true);
     setSendError('');
     try {
+      const multipart = type === 'message' && files.length > 0;
+      const body = multipart ? new FormData() : null;
+      if (body) {
+        body.set('id', id);
+        body.set('text', text ?? '');
+        for (const file of files) body.append('files', file);
+      }
       const response = await fetch(url, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type, id, text }),
+        method: 'POST',
+        ...(body ? { body } : {
+          headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type, id, text }),
+        }),
       });
       const { error } = await response.json() as { error?: string };
       if (!response.ok) {
         setSendError(error ?? 'request_failed');
-        if (error === 'ai_unavailable' && type === 'message') setDraft('');
-      } else if (type === 'message') setDraft('');
+      }
+      if (type === 'message' && (response.ok || error === 'ai_unavailable')) {
+        setDraft('');
+        setFiles([]);
+      }
     } catch { setSendError('request_failed'); }
     finally {
       if (type === 'message') scrollOnSend.current = true;
@@ -128,7 +144,19 @@ export function PlannerChat({ tripId }: { tripId: string }) {
 
   function send(event: FormEvent) {
     event.preventDefault();
-    if (enabled && draft.trim()) void submit('message', newMessageId(), draft.trim());
+    if (enabled && (draft.trim() || files.length)) void submit('message', newMessageId(), draft.trim());
+  }
+
+  function pick(picked: FileList | null) {
+    if (!picked?.length) return;
+    const items = [...files, ...picked];
+    if (items.length > maxChatFiles || items.some((file) => file.size > maxChatFileBytes) ||
+        items.reduce((total, file) => total + file.size, 0) > maxChatFileTotalBytes) {
+      setSendError('attachment_limit');
+      return;
+    }
+    setSendError('');
+    setFiles(items);
   }
 
   const chatBusy = messages.slice(-10).some(({ role, status, createdAt }) =>
@@ -150,7 +178,19 @@ export function PlannerChat({ tripId }: { tripId: string }) {
             </div>
             {message.role === 'USER' || message.role === 'ASSISTANT' ? (
               <>
-                <p className="planner-chat-text">{message.body}</p>
+                {message.body && <p className="planner-chat-text">{message.body}</p>}
+                {!!message.attachments?.length && <ul className="planner-chat-files">
+                  {message.attachments.map((file) => {
+                    const href = url + '/files/' + file.id;
+                    return <li key={file.id}>
+                      <a href={href} target="_blank" rel="noopener noreferrer">
+                        {file.mimeType.startsWith('image/') &&
+                          <img src={href} alt="" loading="lazy" decoding="async" />}
+                        {file.filename}
+                      </a>
+                    </li>;
+                  })}
+                </ul>}
                 {message.status === 'FAILED' && <p className="text-soft">{t('errorAi')}</p>}
               </>
             ) : (
@@ -176,7 +216,25 @@ export function PlannerChat({ tripId }: { tripId: string }) {
       <form className="planner-chat-compose" onSubmit={send}>
         <label htmlFor="planner-message">{t('message')}</label>
         <textarea id="planner-message" rows={3} value={draft} maxLength={4000} onChange={(event) => setDraft(event.target.value)} />
-        <button className="btn btn-primary" disabled={enabled !== true || busy || chatBusy || !draft.trim()}>{t('send')}</button>
+        {files.length > 0 && <ul className="planner-chat-files">
+          {files.map((file, index) => <li key={index} className="planner-chat-file-draft">
+            <span>{file.name}</span>
+            <button type="button" className="btn" disabled={busy}
+              aria-label={t('removeFile', { name: file.name })}
+              onClick={() => setFiles((current) => current.filter((_, position) => position !== index))}>
+              {t('removeAttachment')}
+            </button>
+          </li>)}
+        </ul>}
+        <label className="btn planner-chat-picker">
+          {t('attach')}
+          <input type="file" accept={chatFileTypes.join(',')} multiple disabled={enabled !== true || busy}
+            onChange={(event) => {
+              pick(event.currentTarget.files);
+              event.currentTarget.value = '';
+            }} />
+        </label>
+        <button className="btn btn-primary" disabled={enabled !== true || busy || chatBusy || (!draft.trim() && !files.length)}>{t('send')}</button>
       </form>
     </main>
   );

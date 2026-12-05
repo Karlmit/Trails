@@ -40,4 +40,10 @@
     <string name="planner_chat_op_create_checklist_item">Add checklist item</string>
     <string name="planner_chat_op_update_checklist_item">Edit checklist item</string>
     <string name="planner_chat_op_delete_checklist_item">Remove checklist item</string>
+    <string name="planner_chat_attach">Attach image or PDF</string>
+    <string name="planner_chat_remove_file">Remove %1$s</string>
+    <string name="planner_chat_error_file_limit">Use up to 4 files, 10 MB per file and 20 MB total.</string>
+    <string name="planner_chat_error_file_type">Choose a JPEG, PNG, WebP image or PDF.</string>
+    <string name="planner_chat_error_file_open">Could not open the attachment.</string>
+    <string name="planner_chat_file">Attachment</string>
 </resources>

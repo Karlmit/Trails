@@ -803,7 +803,23 @@ model PlannerChatMessage {
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   trip      Trip               @relation(fields: [tripId], references: [id], onDelete: Cascade)
   author    User?              @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  attachments PlannerChatAttachment[]
 
   @@index([tripId, createdAt, id])
   @@map("planner_chat_messages")
+}
+
+
+model PlannerChatAttachment {
+  id        String             @id @default(uuid()) @db.Uuid
+  messageId String             @map("message_id") @db.Uuid
+  filename  String
+  mimeType  String             @map("mime_type")
+  sizeBytes Int                @map("size_bytes")
+  position  Int
+  bytes     Bytes
+  message   PlannerChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, position])
+  @@map("planner_chat_attachments")
 }

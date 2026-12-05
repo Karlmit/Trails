@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GET as download } from '@/app/api/v1/trips/[tripId]/planner-chat/files/[attachmentId]/route';
 import { GET, POST } from '@/app/api/v1/trips/[tripId]/planner-chat/route';
 import { issueSession } from '@/lib/session';
 import { hasTestDatabase, resetDb, testPrisma } from '../helpers/db';
@@ -31,6 +32,26 @@ function request(tripId: string, token?: string, data?: object) {
     body: data ? JSON.stringify(data) : undefined,
   });
   return data ? POST(input, context) : GET(input, context);
+}
+
+function onePagePdf() {
+  const page = 'BT /F1 14 Tf 50 100 Td (Booking confirmation) Tj ET';
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    '<< /Length ' + page.length + ' >>\nstream\n' + page + '\nendstream',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((object, index) => {
+    const offset = pdf.length;
+    pdf += (index + 1) + ' 0 obj\n' + object + '\nendobj\n';
+    return offset.toString().padStart(10, '0') + ' 00000 n \n';
+  });
+  const xref = pdf.length;
+  return pdf + 'xref\n0 6\n0000000000 65535 f \n' + offsets.join('') +
+    'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
 }
 
 function outputText(text: string) {
@@ -108,4 +129,92 @@ describe.skipIf(!hasTestDatabase)('shared planner chat', () => {
     expect(await prisma.plannerChatMessage.findUnique({ where: { id: proposal.id } }))
       .toMatchObject({ status: 'APPLIED', authorId: klara.id });
   });
+
+  it('shares photos and PDFs, protects downloads, and reads an earlier PDF before proposing an edit', async () => {
+    const { prisma, trip, otherTrip, karl, klara } = await fixture();
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1cAAAAASUVORK5CYII=', 'base64');
+    const pdf = onePagePdf();
+    const provider = vi.fn().mockImplementationOnce(async (_url, init) => {
+      const payload = JSON.parse(init.body);
+      const content = payload.input[0].content;
+      expect(content.map(({ type }: { type: string }) => type)).toEqual(['input_text', 'input_image', 'input_file']);
+      expect(content[1].image_url).toBe('data:image/png;base64,' + png.toString('base64'));
+      expect(content[2]).toMatchObject({
+        filename: 'Itinerary.pdf', file_data: 'data:application/pdf;base64,' + Buffer.from(pdf).toString('base64'),
+      });
+      return outputText('I can read both files.');
+    });
+    vi.stubGlobal('fetch', provider);
+    const form = new FormData();
+    form.set('id', randomUUID());
+    form.append('files', new Blob([new Uint8Array(png)], { type: 'application/octet-stream' }), 'Screenshot.png');
+    form.append('files', new Blob([pdf], { type: 'application/pdf' }), 'Itinerary');
+    const url = 'https://trails.test/api/v1/trips/' + trip.id + '/planner-chat';
+    const context = { params: Promise.resolve({ tripId: trip.id }) };
+    const upload = await POST(new NextRequest(url, {
+      method: 'POST', headers: { authorization: 'Bearer ' + karl.token }, body: form,
+    }), context);
+    expect(upload.status).toBe(200);
+
+    const chat = await (await request(trip.id, klara.token)).json();
+    const files = chat.messages.find(({ role }: { role: string }) => role === 'USER').attachments;
+    expect(files).toEqual([
+      { id: expect.any(String), filename: 'Screenshot.png', mimeType: 'image/png', sizeBytes: png.length },
+      { id: expect.any(String), filename: 'Itinerary.pdf', mimeType: 'application/pdf', sizeBytes: pdf.length },
+    ]);
+    const attachmentId = files[1].id;
+    const fileRequest = new NextRequest(url + '/files/' + attachmentId, {
+      headers: { authorization: 'Bearer ' + klara.token },
+    });
+    const file = await download(fileRequest, { params: Promise.resolve({ tripId: trip.id, attachmentId }) });
+    expect(file.status).toBe(200);
+    expect(file.headers.get('content-type')).toBe('application/pdf');
+    expect(file.headers.get('content-disposition')).toContain('attachment;');
+    expect(await file.text()).toBe(pdf);
+    expect((await download(fileRequest, { params: Promise.resolve({ tripId: otherTrip.id, attachmentId }) })).status).toBe(404);
+    expect((await download(new NextRequest(fileRequest.url), { params: Promise.resolve({ tripId: trip.id, attachmentId }) })).status).toBe(401);
+
+    provider.mockImplementationOnce(async (_url, init) => {
+      const payload = JSON.parse(init.body);
+      const transcript = JSON.parse(payload.input[0].content).transcript;
+      expect(transcript[0].attachments[1].id).toBe(attachmentId);
+      expect(init.body).not.toContain('data:application/pdf');
+      return tool('read_chat_attachment', { id: attachmentId });
+    }).mockImplementationOnce(async (_url, init) => {
+      const output = JSON.parse(init.body).input.at(-1).output;
+      expect(output[1].file_data).toBe('data:application/pdf;base64,' + Buffer.from(pdf).toString('base64'));
+      return tool('create_idea', { data: { title: 'From itinerary', priority: 'WOULD_LIKE', weatherSuitability: 'INDOOR' } });
+    }).mockImplementationOnce(async () => outputText('I proposed adding an idea from the PDF.'));
+    expect((await request(trip.id, klara.token, {
+      type: 'message', id: randomUUID(), text: 'Add the sightseeing idea from the PDF.',
+    })).status).toBe(200);
+    expect(await prisma.idea.count()).toBe(0);
+    const proposal = await prisma.plannerChatMessage.findFirstOrThrow({ where: { role: 'CHANGE' } });
+    expect((await request(trip.id, karl.token, { type: 'apply', id: proposal.id })).status).toBe(200);
+    expect(await prisma.idea.findFirst({ where: { tripId: trip.id }, select: { title: true } }))
+      .toEqual({ title: 'From itinerary' });
+  });
+
+  it('rejects forged multipart posts and unsupported file contents without saving a message', async () => {
+    const { prisma, trip, karl } = await fixture();
+    const form = new FormData();
+    form.set('id', randomUUID());
+    form.append('files', new Blob(['<html>not an image</html>'], { type: 'image/jpeg' }), 'fake.jpeg');
+    const url = 'https://trails.test/api/v1/trips/' + trip.id + '/planner-chat';
+    const context = { params: Promise.resolve({ tripId: trip.id }) };
+    const forged = await POST(new NextRequest(url, {
+      method: 'POST', headers: { cookie: 'trails_session=' + karl.token, origin: 'https://other.trails.test' }, body: form,
+    }), context);
+    expect(forged.status).toBe(400);
+    const invalid = await POST(new NextRequest(url, {
+      method: 'POST', headers: { authorization: 'Bearer ' + karl.token }, body: form,
+    }), context);
+    expect(invalid.status).toBe(415);
+    const huge = await POST(new NextRequest(url, {
+      method: 'POST', headers: { authorization: 'Bearer ' + karl.token, 'content-length': String(21 * 1024 * 1024) }, body: form,
+    }), context);
+    expect(huge.status).toBe(413);
+    expect(await prisma.plannerChatMessage.count()).toBe(0);
+  });
+
 });

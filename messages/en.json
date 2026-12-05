@@ -612,6 +612,9 @@
     "dismiss": "Dismiss",
     "thinking": "The planner is working…",
     "message": "Message",
+    "attach": "Attach image or PDF",
+    "removeAttachment": "Remove",
+    "removeFile": "Remove {name}",
     "send": "Send",
     "errorAi": "The planner could not respond. Try again or check the server’s OpenAI configuration.",
     "statuses": {
@@ -621,6 +624,8 @@
       "FAILED": "Could not apply. Ask the planner for a fresh proposal."
     },
     "errors": {
+      "attachment_limit": "Use up to 4 files, 10 MB per file and 20 MB total.",
+      "attachment_type": "Choose a JPEG, PNG, WebP image or PDF.",
       "request_failed": "The chat request failed. Check the conversation before retrying.",
       "chat_busy": "Another message is being processed. Try again in a moment.",
       "already_handled": "This proposal has already been handled.",

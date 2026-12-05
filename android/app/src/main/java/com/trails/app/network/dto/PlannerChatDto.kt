@@ -20,6 +20,7 @@ data class PlannerChatMessage(
     val createdAt: String,
     val status: String? = null,
     val action: PlannerChatAction? = null,
+    val attachments: List<PlannerChatAttachment> = emptyList(),
 )
 
 @Serializable
@@ -30,3 +31,12 @@ data class PlannerChatRequest(val type: String, val id: String, val text: String
 
 @Serializable
 data class PlannerChatChange(val id: String, val status: String? = null, val author: String? = null)
+
+
+@Serializable
+data class PlannerChatAttachment(
+    val id: String,
+    val filename: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+)

@@ -40,4 +40,10 @@
     <string name="planner_chat_op_create_checklist_item">Lägg till punkt</string>
     <string name="planner_chat_op_update_checklist_item">Ändra punkt</string>
     <string name="planner_chat_op_delete_checklist_item">Ta bort punkt</string>
+    <string name="planner_chat_attach">Bifoga bild eller PDF</string>
+    <string name="planner_chat_remove_file">Ta bort %1$s</string>
+    <string name="planner_chat_error_file_limit">Välj upp till 4 filer, högst 10 MB per fil och 20 MB totalt.</string>
+    <string name="planner_chat_error_file_type">Välj en JPEG-, PNG- eller WebP-bild eller en PDF.</string>
+    <string name="planner_chat_error_file_open">Det gick inte att öppna bilagan.</string>
+    <string name="planner_chat_file">Bilaga</string>
 </resources>

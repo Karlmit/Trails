@@ -612,6 +612,9 @@
     "dismiss": "Avvisa",
     "thinking": "Planeraren arbetar…",
     "message": "Meddelande",
+    "attach": "Bifoga bild eller PDF",
+    "removeAttachment": "Ta bort",
+    "removeFile": "Ta bort {name}",
     "send": "Skicka",
     "errorAi": "Planeraren kunde inte svara. Försök igen eller kontrollera serverns OpenAI-inställningar.",
     "statuses": {
@@ -621,6 +624,8 @@
       "FAILED": "Ändringen kunde inte sparas. Be planeraren om ett nytt förslag."
     },
     "errors": {
+      "attachment_limit": "Välj upp till 4 filer, högst 10 MB per fil och 20 MB totalt.",
+      "attachment_type": "Välj en JPEG-, PNG- eller WebP-bild eller en PDF.",
       "request_failed": "Begäran misslyckades. Kontrollera chatten innan du försöker igen.",
       "chat_busy": "Ett annat meddelande behandlas. Försök igen om en stund.",
       "already_handled": "Förslaget har redan hanterats.",

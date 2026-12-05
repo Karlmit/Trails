@@ -7,6 +7,7 @@ import { isUuid } from '@/lib/uuid';
 import { generatePlannerReply, plannerChatKey } from '@/lib/planner/chat-ai';
 import { chatActionSchema, prepareChatAction } from '@/lib/planner/chat-tools';
 import { plannerTools } from '@/lib/planner/tools';
+import { chatAttachmentSummary, chatMultipart } from '@/lib/planner/chat-attachments';
 
 export const maxDuration = 65;
 type Context = { params: Promise<{ tripId: string }> };
@@ -46,12 +47,12 @@ export async function GET(request: NextRequest, context: Context) {
   const recent = await prisma.plannerChatMessage.findMany({
     where: { tripId }, orderBy: [...orderBy], take: 61,
     ...(cursor ? { cursor, skip: 1 } : {}),
-    include: { author },
+    include: { author, attachments: chatAttachmentSummary },
   });
   return reply({
     enabled: !!plannerChatKey(),
-    messages: recent.slice(0, 60).reverse().map(({ id, role, body, action, status, author, createdAt }) => ({
-      id, role, body, action, status, author: author?.username ?? null, createdAt,
+    messages: recent.slice(0, 60).reverse().map(({ id, role, body, action, status, author, createdAt, attachments }) => ({
+      id, role, body, action, status, author: author?.username ?? null, createdAt, attachments,
     })),
     hasEarlier: recent.length > 60,
     changes: watch.length ? (await prisma.plannerChatMessage.findMany({
@@ -63,16 +64,34 @@ export async function GET(request: NextRequest, context: Context) {
 
 export async function POST(request: NextRequest, context: Context) {
   // Browser requests use same-origin cookies. Native clients use the Trails bearer session.
-  if (request.headers.get('sec-fetch-site') === 'cross-site' ||
-      request.headers.get('content-type')?.split(';')[0] !== 'application/json') {
+  const mediaType = request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
+  const multipart = mediaType === 'multipart/form-data';
+  const fetchSite = request.headers.get('sec-fetch-site');
+  const bearer = /^Bearer /i.test(request.headers.get('authorization') ?? '');
+  // Multipart forms are simple browser requests and can be sent cross-origin
+  // without CORS. Allow same-origin browser forms or native bearer clients.
+  if (fetchSite === 'cross-site' || (mediaType !== 'application/json' && !multipart) ||
+      (multipart && !bearer && fetchSite !== 'same-origin' &&
+       request.headers.get('origin') !== request.nextUrl.origin)) {
     return reply({ error: 'invalid_request' }, 400);
   }
   const access = await chatAccess(request, context);
   if (access.error) return access.error;
   const { trip, user } = access;
-  const parsed = requestSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return reply({ error: 'invalid_request' }, 400);
-  const input = parsed.data;
+  type Input = z.infer<typeof requestSchema>;
+  let input: Input;
+  let attachments: Prisma.PlannerChatAttachmentCreateWithoutMessageInput[] = [];
+  if (multipart) {
+    if (!plannerChatKey()) return reply({ error: 'not_configured' }, 503);
+    const parsed = await chatMultipart(request);
+    if (!parsed.input) return reply({ error: parsed.error }, parsed.status);
+    input = parsed.input;
+    attachments = parsed.attachments;
+  } else {
+    const parsed = requestSchema.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return reply({ error: 'invalid_request' }, 400);
+    input = parsed.data;
+  }
 
   if (input.type !== 'message') {
     // Writers use the existing Trails operation, with its own transaction and
@@ -125,8 +144,11 @@ export async function POST(request: NextRequest, context: Context) {
     });
     if (existing) return null;
     return tx.plannerChatMessage.create({
-      data: { id: input.id, tripId: trip.id, authorId: user.id, role: 'USER', body: input.text, status: 'APPLYING' },
-      include: { author },
+      data: {
+        id: input.id, tripId: trip.id, authorId: user.id, role: 'USER', body: input.text, status: 'APPLYING',
+        ...(attachments.length ? { attachments: { create: attachments } } : {}),
+      },
+      include: { author, attachments: chatAttachmentSummary },
     });
   });
   if (!submitted) return reply({ error: 'chat_busy' }, 409);
@@ -134,9 +156,9 @@ export async function POST(request: NextRequest, context: Context) {
   try {
     const history = await prisma.plannerChatMessage.findMany({
       where: { tripId: trip.id, id: { not: submitted.id }, role: { in: ['USER', 'ASSISTANT'] } },
-      orderBy: [...orderBy], take: 19, include: { author },
+      orderBy: [...orderBy], take: 19, include: { author, attachments: chatAttachmentSummary },
     });
-    const result = await generatePlannerReply(trip, [...history.reverse(), submitted], key);
+    const result = await generatePlannerReply(trip, [...history.reverse(), submitted], key, attachments);
     const records: Prisma.PlannerChatMessageCreateManyInput[] = result.proposals.map((action) => ({
       tripId: trip.id, role: 'CHANGE', body: action.name, status: 'PENDING', action: action as Prisma.InputJsonObject,
     }));

@@ -38,6 +38,7 @@ import com.trails.app.network.dto.TripDto
 import com.trails.app.network.dto.TripRequest
 import kotlinx.serialization.json.JsonObject
 import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.Body
@@ -84,6 +85,23 @@ interface TrailsApiService {
         @Body body: PlannerChatRequest,
         @Tag timeout: PlannerChatTimeout,
     ): Response<JsonObject>
+
+    @Multipart
+    @POST("api/v1/trips/{id}/planner-chat")
+    suspend fun postPlannerChatFiles(
+        @Path("id") tripId: String,
+        @Part("id") id: RequestBody,
+        @Part("text") text: RequestBody,
+        @Part files: List<MultipartBody.Part>,
+        @Tag timeout: PlannerChatTimeout,
+    ): Response<JsonObject>
+
+    @Streaming
+    @GET("api/v1/trips/{id}/planner-chat/files/{attachmentId}")
+    suspend fun plannerChatFile(
+        @Path("id") tripId: String,
+        @Path("attachmentId") attachmentId: String,
+    ): ResponseBody
 
     @POST("api/v1/trips")
     suspend fun createTrip(@Body body: TripRequest): TripDto

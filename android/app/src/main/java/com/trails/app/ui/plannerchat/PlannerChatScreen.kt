@@ -1,19 +1,26 @@
 package com.trails.app.ui.plannerchat
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -23,6 +30,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -30,15 +38,18 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.trails.app.R
 import com.trails.app.network.dto.PlannerChatMessage
+import com.trails.app.network.dto.PlannerChatAttachment
 import com.trails.app.ui.components.TrailsCard
 import java.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlannerChatScreen(padding: PaddingValues, viewModel: PlannerChatViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsState()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments(), viewModel::pick)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(viewModel, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -77,7 +88,7 @@ fun PlannerChatScreen(padding: PaddingValues, viewModel: PlannerChatViewModel = 
             contentPadding = PaddingValues(vertical = 8.dp),
         ) {
             items(state.messages.asReversed(), key = { it.id }) { message ->
-                PlannerMessage(message, state.busy, viewModel::decide)
+                PlannerMessage(message, state.busy, state.openingFile, viewModel::decide, viewModel::open)
             }
             if (state.hasEarlier) {
                 item {
@@ -98,17 +109,45 @@ fun PlannerChatScreen(padding: PaddingValues, viewModel: PlannerChatViewModel = 
             maxLines = 4,
             enabled = state.enabled == true && !state.busy,
         )
-        Button(
-            onClick = viewModel::send,
-            enabled = state.enabled == true && !state.busy && !thinking && state.draft.isNotBlank(),
-            modifier = Modifier.padding(bottom = 8.dp),
-        ) { Text(stringResource(R.string.planner_chat_send)) }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            state.files.forEach { file ->
+                AssistChip(
+                    onClick = { viewModel.removeFile(file.uri) },
+                    label = {
+                        Text(stringResource(R.string.planner_chat_remove_file, file.name),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    },
+                    enabled = !state.busy,
+                    modifier = Modifier.widthIn(max = 240.dp),
+                )
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+            TextButton(
+                onClick = { picker.launch(plannerFileTypes) },
+                enabled = state.enabled == true && !state.busy && !state.selectingFiles,
+            ) { Text(stringResource(R.string.planner_chat_attach)) }
+            Button(
+                onClick = viewModel::send,
+                enabled = state.enabled == true && !state.busy && !thinking && !state.selectingFiles &&
+                    (state.draft.isNotBlank() || state.files.isNotEmpty()),
+            ) { Text(stringResource(R.string.planner_chat_send)) }
+        }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PlannerMessage(message: PlannerChatMessage, busy: Boolean, decide: (String, Boolean) -> Unit) {
+private fun PlannerMessage(
+    message: PlannerChatMessage,
+    busy: Boolean,
+    openingFile: Boolean,
+    decide: (String, Boolean) -> Unit,
+    open: (PlannerChatAttachment) -> Unit,
+) {
     TrailsCard(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         when (message.role) {
             "CHANGE" -> {
@@ -146,7 +185,10 @@ private fun PlannerMessage(message: PlannerChatMessage, busy: Boolean, decide: (
                 val name = if (message.role == "ASSISTANT") stringResource(R.string.planner_chat_assistant)
                 else message.author ?: stringResource(R.string.planner_chat_traveler)
                 Text(name, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                Text(message.body)
+                if (message.body.isNotBlank()) Text(message.body)
+                message.attachments.forEach { file ->
+                    TextButton(onClick = { open(file) }, enabled = !openingFile) { Text(file.filename) }
+                }
                 if (message.status == "FAILED") Text(
                     stringResource(R.string.planner_chat_error_ai),
                     style = MaterialTheme.typography.bodySmall,

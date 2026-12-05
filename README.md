@@ -87,6 +87,8 @@ Open **Planner chat** in a trip on Android or the website. Signed-in travelers s
 
 Set `TRAILS_CHAT_OPENAI_API_KEY` on the Trails server and restart its container. On Unraid, add it as a variable in the Trails container settings. The optional `TRAILS_CHAT_OPENAI_MODEL` variable defaults to `gpt-4.1-mini`. Requests use the configured OpenAI API account. Trails stores the shared history in its database and sends recent messages and relevant planning data to OpenAI when someone sends a message.
 
+Attach JPEG, PNG, WebP images or PDFs to a Planner Chat message on the website or Android. Both travelers can open the shared files. The planner can read newly attached files and retrieve recent attachments relevant to follow-up messages. Up to four files can be attached per message, with 10 MB per file and 20 MB total. Files are stored with the chat in the Trails database. Relevant files are sent to OpenAI when used by the planner. A vision-capable OpenAI model is required for images and PDFs.
+
 ### ChatGPT travel planner
 
 Trails can expose a trip-planning API to a supported ChatGPT workspace. [Download the shared Project instructions and connection guide](docs/travel-planner.md).
