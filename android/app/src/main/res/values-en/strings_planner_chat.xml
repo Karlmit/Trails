@@ -1,6 +1,6 @@
 <resources>
     <string name="planner_chat_title">Planner chat</string>
-    <string name="planner_chat_description">Shared with signed-in travelers. Messages and relevant trip details are sent to OpenAI. You review every proposed change in Trails.</string>
+    <string name="planner_chat_description">Shared with signed-in travelers. Messages and relevant trip details are sent to OpenAI. Requested timeline additions are saved immediately. Other changes are sent for review.</string>
     <string name="planner_chat_not_configured">The server owner needs to configure OpenAI for this chat.</string>
     <string name="planner_chat_load_error">Could not load the chat. Check your connection and server version.</string>
     <string name="planner_chat_retry">Try again</string>
@@ -16,7 +16,7 @@
     <string name="planner_chat_error_ai">The planner could not respond. Try again or check the server’s OpenAI configuration.</string>
     <string name="planner_chat_error_generic">The chat request failed. Check the conversation before retrying.</string>
     <string name="planner_chat_error_busy">Another message is being processed. Try again in a moment.</string>
-    <string name="planner_chat_error_change">Could not apply. Ask the planner for a fresh proposal.</string>
+    <string name="planner_chat_error_change">The change could not be saved.</string>
     <string name="planner_chat_error_handled">This proposal has already been handled.</string>
     <string name="planner_chat_applying">Applying…</string>
     <string name="planner_chat_applied">Applied</string>
@@ -46,7 +46,7 @@
     <string name="planner_chat_error_file_type">Choose a JPEG, PNG, WebP image or PDF.</string>
     <string name="planner_chat_error_file_open">Could not open the attachment.</string>
     <string name="planner_chat_file">Attachment</string>
-    <string name="planner_chat_shared">Shared trip chat</string>
+    <string name="planner_chat_timeline_added">Added to timeline</string>
     <string name="planner_chat_loading">Loading conversation…</string>
     <string name="planner_chat_empty">What would you like to plan?</string>
     <string name="planner_chat_placeholder">Ask about this trip…</string>

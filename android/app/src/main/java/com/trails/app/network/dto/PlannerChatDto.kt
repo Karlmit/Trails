@@ -24,13 +24,23 @@ data class PlannerChatMessage(
 )
 
 @Serializable
-data class PlannerChatAction(val target: String? = null, val args: JsonObject)
+data class PlannerChatAction(
+    val target: String? = null,
+    val args: JsonObject,
+    val addedEntryId: String? = null,
+    val failureDetail: String? = null,
+)
 
 @Serializable
 data class PlannerChatRequest(val type: String, val id: String, val text: String? = null)
 
 @Serializable
-data class PlannerChatChange(val id: String, val status: String? = null, val author: String? = null)
+data class PlannerChatChange(
+    val id: String,
+    val status: String? = null,
+    val author: String? = null,
+    val action: PlannerChatAction? = null,
+)
 
 
 @Serializable

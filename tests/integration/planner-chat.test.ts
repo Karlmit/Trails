@@ -130,12 +130,84 @@ describe.skipIf(!hasTestDatabase)('shared planner chat', () => {
       .toMatchObject({ status: 'APPLIED', authorId: klara.id });
   });
 
+  it('adds a requested activity immediately and reports its saved ID without duplicating it', async () => {
+    const { prisma, trip, karl, klara } = await fixture();
+    const data = {
+      entryType: 'ACTIVITY', subtype: 'ACTIVITY', title: 'Market',
+      locationName: 'Market', startAt: '2027-01-11 08:00', endAt: '2027-01-11 09:30',
+    };
+    vi.stubGlobal('fetch', vi.fn()
+      .mockImplementationOnce(async () => tool('create_timeline_entry', { data }))
+      .mockImplementationOnce(async (_url, init) => {
+        expect(JSON.parse(JSON.parse(init.body).input.at(-1).output))
+          .toMatchObject({ applied: true, entryId: expect.any(String) });
+        return tool('create_timeline_entry', { data: { ...data, subtype: 'ACTIVITY_OTHER' } });
+      })
+      .mockImplementationOnce(async (_url, init) => {
+        expect(JSON.parse(JSON.parse(init.body).input.at(-1).output))
+          .toMatchObject({ applied: true, duplicate: true });
+        return outputText('I added the market.');
+      }));
+    const response = await request(trip.id, karl.token, {
+      type: 'message', id: randomUUID(), text: 'Add the market to the timeline.',
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ timelineAdded: 1 });
+    expect(await prisma.timelineEntry.findMany({ where: { tripId: trip.id } }))
+      .toMatchObject([{ title: 'Market', subtype: 'ACTIVITY_OTHER',
+        startAt: new Date('2027-01-11T08:00:00Z'), endAt: new Date('2027-01-11T09:30:00Z') }]);
+    const read = await (await request(trip.id, klara.token)).json();
+    expect(read.messages.filter(({ role }: { role: string }) => role === 'CHANGE'))
+      .toMatchObject([{ body: 'create_timeline_entry', status: 'APPLIED', author: 'karl',
+        action: { addedEntryId: expect.any(String) } }]);
+  });
+
+  it('accepts a legacy generic category and reports why an invalid proposal failed', async () => {
+    const { prisma, trip, karl } = await fixture();
+    const data = {
+      entryType: 'ACTIVITY', subtype: 'ACTIVITY', title: 'Market',
+      locationName: 'Market', startAt: '2027-01-11T08:00',
+    };
+    const [valid, invalid] = await Promise.all([data, { ...data, subtype: 'INVALID' }].map((fields) =>
+      prisma.plannerChatMessage.create({
+        data: { tripId: trip.id, role: 'CHANGE', status: 'PENDING', body: 'create_timeline_entry',
+          action: { name: 'create_timeline_entry', args: { data: fields } } },
+      })));
+    expect((await request(trip.id, karl.token, { type: 'apply', id: valid.id })).status).toBe(200);
+    const rejected = await request(trip.id, karl.token, { type: 'apply', id: invalid.id });
+    expect(rejected.status).toBe(409);
+    expect(await rejected.json()).toMatchObject({ error: 'change_failed', detail: expect.stringContaining('subtype') });
+    const read = await (await request(trip.id, karl.token)).json();
+    expect(read.messages.find(({ id }: { id: string }) => id === invalid.id))
+      .toMatchObject({ status: 'FAILED', action: { failureDetail: expect.stringContaining('subtype') } });
+    expect(await prisma.timelineEntry.count()).toBe(1);
+  });
+
+  it('keeps already added timeline entries visible when the provider fails to finish its reply', async () => {
+    const { trip, karl, klara } = await fixture();
+    vi.stubGlobal('fetch', vi.fn()
+      .mockImplementationOnce(async () => tool('create_timeline_entry', { data: {
+        entryType: 'ACTIVITY', subtype: 'SHOPPING', title: 'Market', locationName: 'Market', startAt: '2027-01-11T08:00',
+      } }))
+      .mockImplementationOnce(async () => new Response(null, { status: 503 })));
+    const response = await request(trip.id, karl.token, {
+      type: 'message', id: randomUUID(), text: 'Add the market to the timeline.',
+    });
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({ timelineAdded: 1 });
+    const read = await (await request(trip.id, klara.token)).json();
+    expect(read.messages).toEqual(expect.arrayContaining([
+      expect.objectContaining({ body: 'create_timeline_entry', status: 'APPLIED' }),
+    ]));
+  });
+
   it('shares photos and PDFs, protects downloads, and reads an earlier PDF before proposing an edit', async () => {
     const { prisma, trip, otherTrip, karl, klara } = await fixture();
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1cAAAAASUVORK5CYII=', 'base64');
     const pdf = onePagePdf();
     const provider = vi.fn().mockImplementationOnce(async (_url, init) => {
       const payload = JSON.parse(init.body);
+      expect(payload.tools.map(({ name }: { name: string }) => name)).not.toContain('create_timeline_entry');
       const content = payload.input[0].content;
       expect(content.map(({ type }: { type: string }) => type)).toEqual(['input_text', 'input_image', 'input_file']);
       expect(content[1].image_url).toBe('data:image/png;base64,' + png.toString('base64'));

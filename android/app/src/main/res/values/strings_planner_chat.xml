@@ -1,6 +1,6 @@
 <resources>
     <string name="planner_chat_title">Planeringschatt</string>
-    <string name="planner_chat_description">Delas med inloggade resenärer. Meddelanden och relevanta resedetaljer skickas till OpenAI. Du granskar varje förslag i Trails.</string>
+    <string name="planner_chat_description">Delas med inloggade resenärer. Meddelanden och relevanta resedetaljer skickas till OpenAI. Händelser du ber om läggs till direkt på tidslinjen. Övriga ändringar skickas för granskning.</string>
     <string name="planner_chat_not_configured">Serverägaren behöver konfigurera OpenAI för chatten.</string>
     <string name="planner_chat_load_error">Det gick inte att läsa in chatten. Kontrollera anslutningen och serverversionen.</string>
     <string name="planner_chat_retry">Försök igen</string>
@@ -16,7 +16,7 @@
     <string name="planner_chat_error_ai">Planeraren kunde inte svara. Försök igen eller kontrollera serverns OpenAI-inställningar.</string>
     <string name="planner_chat_error_generic">Begäran misslyckades. Kontrollera chatten innan du försöker igen.</string>
     <string name="planner_chat_error_busy">Ett annat meddelande behandlas. Försök igen om en stund.</string>
-    <string name="planner_chat_error_change">Ändringen kunde inte sparas. Be planeraren om ett nytt förslag.</string>
+    <string name="planner_chat_error_change">Ändringen kunde inte sparas.</string>
     <string name="planner_chat_error_handled">Förslaget har redan hanterats.</string>
     <string name="planner_chat_applying">Sparar…</string>
     <string name="planner_chat_applied">Genomförd</string>
@@ -46,7 +46,7 @@
     <string name="planner_chat_error_file_type">Välj en JPEG-, PNG- eller WebP-bild eller en PDF.</string>
     <string name="planner_chat_error_file_open">Det gick inte att öppna bilagan.</string>
     <string name="planner_chat_file">Bilaga</string>
-    <string name="planner_chat_shared">Delad resechatt</string>
+    <string name="planner_chat_timeline_added">Tillagd på tidslinjen</string>
     <string name="planner_chat_loading">Läser in konversationen…</string>
     <string name="planner_chat_empty">Vad vill ni planera?</string>
     <string name="planner_chat_placeholder">Fråga om den här resan…</string>

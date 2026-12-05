@@ -10,7 +10,8 @@ const targets = {
   update_checklist: 'checklistId', delete_checklist: 'checklistId', create_checklist_item: 'checklistId',
   update_checklist_item: 'itemId', delete_checklist_item: 'itemId',
 } as const;
-const creates = ['create_timeline_entry', 'create_idea', 'create_section', 'create_checklist'];
+export const addTimelineEntry = 'create_timeline_entry';
+const creates = [addTimelineEntry, 'create_idea', 'create_section', 'create_checklist'];
 const writeNames = new Set([...creates, ...Object.keys(targets)]);
 const planSections = ['timeline', 'ideas', 'sections', 'checklists'] as const;
 const readSchema = z.object({
@@ -57,8 +58,12 @@ export const chatTools = [
       }
       omitTripId(data);
     }
-    return { type: 'function', name, description: description + ' Propose this change for a traveler to approve.',
-      parameters, strict: false };
+    return {
+      type: 'function', name, parameters, strict: false,
+      description: name === addTimelineEntry
+        ? 'Add a shared Stay, Transport, Activity, or Note to the current trip immediately. Use only when the latest traveler explicitly requests the addition. Use local wall-clock times in YYYY-MM-DDTHH:mm format and a valid subtype such as ACTIVITY_OTHER for a generic activity.'
+        : description + ' Propose this change for a traveler to approve.',
+    };
   }),
 ];
 
@@ -118,7 +123,22 @@ export async function prepareChatAction(tripId: string, name: string, input: unk
 
   if (creates.includes(name)) {
     if (!data.success) return null;
-    return { name, args: { ...args, data: { ...data.data, tripId } } };
+    const fields: Record<string, unknown> = { ...data.data, tripId };
+    if (name === addTimelineEntry) {
+      // Some existing proposals use the entry type itself as the generic subtype.
+      const { entryType, subtype } = data.data;
+      if ((entryType === 'ACTIVITY' || entryType === 'STAY' || entryType === 'TRANSPORT') &&
+          (subtype == null || subtype === entryType || subtype === 'OTHER')) {
+        fields.subtype = entryType + '_OTHER';
+      }
+      for (const key of ['startAt', 'endAt'] as const) {
+        const value = data.data[key];
+        if (typeof value === 'string') {
+          fields[key] = value.trim().replace(/^(\d{4}-\d{2}-\d{2}) (?=\d{2}:\d{2})/, '$1T');
+        }
+      }
+    }
+    return { name, args: { ...args, data: fields } };
   }
 
   const key = targets[name as keyof typeof targets];

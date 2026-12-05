@@ -37,6 +37,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -51,6 +52,7 @@ data class PlannerChatState(
     val selectingFiles: Boolean = false,
     val openingFile: Boolean = false,
     @StringRes val error: Int? = null,
+    val errorDetail: String? = null,
     val loadFailed: Boolean = false,
 )
 
@@ -99,7 +101,9 @@ class PlannerChatViewModel @Inject constructor(
             _state.update { current ->
                 val changes = page.changes.associateBy { it.id }
                 val existing = current.messages.map { message ->
-                    changes[message.id]?.let { message.copy(status = it.status, author = it.author) } ?: message
+                    changes[message.id]?.let {
+                        message.copy(status = it.status, author = it.author, action = it.action ?: message.action)
+                    } ?: message
                 }
                 val messages = (existing + page.messages).associateBy { it.id }.values
                     .sortedWith(compareBy({ it.createdAt }, { it.id }))
@@ -149,7 +153,7 @@ class PlannerChatViewModel @Inject constructor(
         if (uris.isEmpty() || current.busy || current.selectingFiles) return
         val additions = uris.distinct().filterNot { uri -> current.files.any { it.uri == uri } }
         if (current.files.size + additions.size > MAX_PLANNER_FILES) {
-            _state.update { it.copy(error = R.string.planner_chat_error_file_limit) }
+            _state.update { it.copy(error = R.string.planner_chat_error_file_limit, errorDetail = null) }
             return
         }
         _state.update { it.copy(selectingFiles = true) }
@@ -162,13 +166,13 @@ class PlannerChatViewModel @Inject constructor(
                 if (all.any { (it.sizeBytes ?: 0) > MAX_PLANNER_FILE_BYTES } ||
                     all.sumOf { it.sizeBytes ?: 0 } > MAX_PLANNER_TOTAL_BYTES
                 ) throw PlannerFileLimit()
-                _state.update { it.copy(files = all, error = null) }
+                _state.update { it.copy(files = all, error = null, errorDetail = null) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: PlannerFileLimit) {
-                _state.update { it.copy(error = R.string.planner_chat_error_file_limit) }
+                _state.update { it.copy(error = R.string.planner_chat_error_file_limit, errorDetail = null) }
             } catch (_: Exception) {
-                _state.update { it.copy(error = R.string.planner_chat_error_file_open) }
+                _state.update { it.copy(error = R.string.planner_chat_error_file_open, errorDetail = null) }
             } finally {
                 _state.update { it.copy(selectingFiles = false) }
             }
@@ -179,7 +183,7 @@ class PlannerChatViewModel @Inject constructor(
 
     fun open(attachment: PlannerChatAttachment) {
         if (_state.value.openingFile) return
-        _state.update { it.copy(openingFile = true, error = null) }
+        _state.update { it.copy(openingFile = true, error = null, errorDetail = null) }
         viewModelScope.launch {
             try {
                 val downloaded = cacheFile(attachment)
@@ -187,7 +191,7 @@ class PlannerChatViewModel @Inject constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                _state.update { it.copy(error = R.string.planner_chat_error_file_open) }
+                _state.update { it.copy(error = R.string.planner_chat_error_file_open, errorDetail = null) }
             } finally {
                 _state.update { it.copy(openingFile = false) }
             }
@@ -242,7 +246,7 @@ class PlannerChatViewModel @Inject constructor(
 
     private fun submit(request: PlannerChatRequest, files: List<SelectedPlannerFile> = emptyList()) {
         if (_state.value.busy) return
-        _state.update { it.copy(busy = true, error = null) }
+        _state.update { it.copy(busy = true, error = null, errorDetail = null) }
         viewModelScope.launch {
             try {
                 val result = if (files.isEmpty()) api.postPlannerChat(tripId, request, PlannerChatTimeout)
@@ -250,19 +254,18 @@ class PlannerChatViewModel @Inject constructor(
                     tripId, request.id.toRequestBody(), request.text.orEmpty().toRequestBody(),
                     plannerParts(context.contentResolver, files), PlannerChatTimeout,
                 )
-                val code = if (result.isSuccessful) null else {
-                    result.errorBody()?.use { body ->
-                        runCatching {
-                            Json.parseToJsonElement(body.string()).jsonObject["error"]?.jsonPrimitive?.content
-                        }.getOrNull()
-                    } ?: "request_failed"
+                val payload = if (result.isSuccessful) result.body() else result.errorBody()?.use { body ->
+                    runCatching { Json.parseToJsonElement(body.string()).jsonObject }.getOrNull()
                 }
+                val code = if (result.isSuccessful) null else
+                    payload?.get("error")?.jsonPrimitive?.content ?: "request_failed"
                 val sent = request.type == "message" && (code == null || code == "ai_unavailable")
                 if (sent) draft("")
                 _state.update {
                     it.copy(
                         draft = if (sent) "" else it.draft,
                         files = if (sent) emptyList() else it.files,
+                        errorDetail = payload?.get("detail")?.jsonPrimitive?.content,
                         error = when (code) {
                             null -> null
                             "attachment_limit" -> R.string.planner_chat_error_file_limit
@@ -275,11 +278,12 @@ class PlannerChatViewModel @Inject constructor(
                         },
                     )
                 }
-                if (result.isSuccessful && request.type == "apply") syncScheduler.syncTripNow(tripId)
+                val added = payload?.get("timelineAdded")?.jsonPrimitive?.intOrNull ?: 0
+                if (added > 0 || (result.isSuccessful && request.type == "apply")) syncScheduler.syncTripNow(tripId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: PlannerFileLimit) {
-                _state.update { it.copy(error = R.string.planner_chat_error_file_limit) }
+                _state.update { it.copy(error = R.string.planner_chat_error_file_limit, errorDetail = null) }
             } catch (_: Exception) {
                 _state.update { it.copy(error = R.string.planner_chat_error_generic) }
             } finally {

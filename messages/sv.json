@@ -600,7 +600,7 @@
   },
   "plannerChat": {
     "title": "Planeringschatt",
-    "description": "Delas med inloggade resenärer. Meddelanden och relevanta resedetaljer skickas till OpenAI. Du granskar varje förslag i Trails.",
+    "description": "Delas med inloggade resenärer. Meddelanden och relevanta resedetaljer skickas till OpenAI. Händelser du ber om läggs till direkt på tidslinjen. Övriga ändringar skickas för granskning.",
     "notConfigured": "Serverägaren behöver konfigurera OpenAI för chatten.",
     "loadError": "Det gick inte att läsa in chatten. Kontrollera anslutningen och serverversionen.",
     "retry": "Försök igen",
@@ -629,12 +629,12 @@
       "request_failed": "Begäran misslyckades. Kontrollera chatten innan du försöker igen.",
       "chat_busy": "Ett annat meddelande behandlas. Försök igen om en stund.",
       "already_handled": "Förslaget har redan hanterats.",
-      "change_failed": "Ändringen kunde inte sparas. Be planeraren om ett nytt förslag.",
+      "change_failed": "Ändringen kunde inte sparas.",
       "ai_unavailable": "Planeraren kunde inte svara. Försök igen eller kontrollera serverns OpenAI-inställningar.",
       "not_configured": "Serverägaren behöver konfigurera OpenAI för chatten."
     },
     "newReply": "Nytt svar från planeringsassistenten.",
-    "descriptionShort": "Delad resechatt",
+    "timelineAdded": "Tillagd på tidslinjen",
     "loading": "Läser in konversationen…",
     "emptyHeading": "Vad vill ni planera?",
     "placeholder": "Fråga om den här resan…",

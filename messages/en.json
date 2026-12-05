@@ -600,7 +600,7 @@
   },
   "plannerChat": {
     "title": "Planner chat",
-    "description": "Shared with signed-in travelers. Messages and relevant trip details are sent to OpenAI. You review every proposed change in Trails.",
+    "description": "Shared with signed-in travelers. Messages and relevant trip details are sent to OpenAI. Requested timeline additions are saved immediately. Other changes are sent for review.",
     "notConfigured": "The server owner needs to configure OpenAI for this chat.",
     "loadError": "Could not load the chat. Check your connection and server version.",
     "retry": "Try again",
@@ -629,12 +629,12 @@
       "request_failed": "The chat request failed. Check the conversation before retrying.",
       "chat_busy": "Another message is being processed. Try again in a moment.",
       "already_handled": "This proposal has already been handled.",
-      "change_failed": "Could not apply. Ask the planner for a fresh proposal.",
+      "change_failed": "The change could not be saved.",
       "ai_unavailable": "The planner could not respond. Try again or check the server’s OpenAI configuration.",
       "not_configured": "The server owner needs to configure OpenAI for this chat."
     },
     "newReply": "New reply from the planner.",
-    "descriptionShort": "Shared trip chat",
+    "timelineAdded": "Added to timeline",
     "loading": "Loading conversation…",
     "emptyHeading": "What would you like to plan?",
     "placeholder": "Ask about this trip…",

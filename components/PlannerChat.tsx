@@ -13,7 +13,7 @@ interface Message {
   status: string | null;
   createdAt: string;
   attachments?: { id: string; filename: string; mimeType: string; sizeBytes: number }[];
-  action: { target?: string; args: { data?: Record<string, unknown> } } | null;
+  action: { target?: string; addedEntryId?: string; failureDetail?: string; args: { data?: Record<string, unknown> } } | null;
 }
 
 function visibleFields(data: Record<string, unknown> | undefined) {
@@ -55,6 +55,7 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
   const [announcedReply, setAnnouncedReply] = useState<string | null>(null);
   const [copyState, setCopyState] = useState<{ id: string; ok: boolean } | null>(null);
   const [sendError, setSendError] = useState('');
+  const [errorDetail, setErrorDetail] = useState('');
   const [loadError, setLoadError] = useState(false);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const log = useRef<HTMLDivElement>(null);
@@ -91,7 +92,7 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
       if (!response.ok) throw new Error();
       const page = await response.json() as {
         messages: Message[]; enabled: boolean; hasEarlier: boolean;
-        changes: Pick<Message, 'id' | 'status' | 'author'>[];
+        changes: Pick<Message, 'id' | 'status' | 'author' | 'action'>[];
       };
       if (signal?.aborted || order !== requestOrder.current) return;
       const reply = page.messages.findLast((message) => message.role === 'ASSISTANT')?.id ?? null;
@@ -184,6 +185,7 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
     if (busy) return;
     setBusy(true);
     setSendError('');
+    setErrorDetail('');
     try {
       const multipart = type === 'message' && files.length > 0;
       const body = multipart ? new FormData() : null;
@@ -198,9 +200,10 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ type, id, text }),
         }),
       });
-      const { error } = await response.json() as { error?: string };
+      const { error, detail } = await response.json() as { error?: string; detail?: string };
       if (!response.ok) {
         setSendError(error ?? 'request_failed');
+        setErrorDetail(detail ?? '');
       }
       if (type === 'message' && (response.ok || error === 'ai_unavailable')) {
         updateDraft('');
@@ -221,6 +224,7 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
 
   function pick(picked: FileList | null) {
     if (!picked?.length) return;
+    setErrorDetail('');
     const items = [...files, ...picked];
     if (items.length > maxChatFiles || items.some((file) => file.size > maxChatFileBytes) ||
         items.reduce((total, file) => total + file.size, 0) > maxChatFileTotalBytes) {
@@ -257,17 +261,7 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
         <div className="planner-chat-visually-hidden" role="status" aria-atomic="true">
           {announcedReply && <span key={announcedReply}>{t('newReply')}</span>}
         </div>
-        <header className="planner-chat-header">
-          <span className="planner-chat-emblem" aria-hidden="true">✦</span>
-          <div className="planner-chat-heading">
-            <h2 id="planner-chat-title">{t('title')}</h2>
-            <p>{t('descriptionShort')}</p>
-          </div>
-          {waiting.length > 0 && <button type="button" className="planner-chat-review"
-            onClick={() => document.getElementById('chat-' + waiting.at(-1)?.id)?.focus()}>
-            {t('reviewCount', { count: waiting.length })}
-          </button>}
-        </header>
+        <h2 className="planner-chat-visually-hidden" id="planner-chat-title">{t('title')}</h2>
         {enabled === false && <p className="planner-chat-notice" role="status">{t('notConfigured')}</p>}
         {loadError && <p className="planner-chat-notice" role="alert">{t('loadError')}{' '}
           <button type="button" className="planner-chat-link" onClick={() => void refresh()}>{t('retry')}</button>
@@ -298,11 +292,17 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
               const name = assistant ? t('assistant') : message.author ?? t('traveler');
               const proposed = message.role === 'CHANGE';
               const status = message.status ?? 'FAILED';
+              const addedEntryId = status === 'APPLIED' && message.action?.addedEntryId;
               return <li key={message.id} className="planner-chat-event">
                 {newDay && <div className="planner-chat-day"><time dateTime={message.createdAt}>{day}</time></div>}
                 <article id={'chat-' + message.id} tabIndex={proposed ? -1 : undefined}
                   className={`planner-chat-message planner-chat-${message.role.toLowerCase()}${own ? ' is-own' : ''}`}>
-                  {proposed ? <>
+                  {addedEntryId ? <div className="planner-chat-added">
+                    <span className="planner-chat-status status-applied">{t('timelineAdded')}</span>
+                    <a href={`/trips/${tripId}/entries/${addedEntryId}`}>{String(message.action?.args.data?.title ?? '')}</a>
+                    {!!message.action?.args.data?.startAt && <small>{fieldValue('startAt', message.action.args.data.startAt)}</small>}
+                    {message.author && <small>{message.author}</small>}
+                  </div> : proposed ? <>
                     <div className="planner-chat-proposal-label">
                       <span>{t('proposal')}</span>
                       <span className={'planner-chat-status status-' + status.toLowerCase()}>{t('badges.' + status)}</span>
@@ -322,6 +322,8 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
                         onClick={() => void submit('dismiss', message.id)}>{t('dismiss')}</button>
                     </div> : <p className="planner-chat-decision">{t('statuses.' + status)}
                       {message.author ? ' · ' + message.author : ''}</p>}
+                    {status === 'FAILED' && message.action?.failureDetail &&
+                      <p className="planner-chat-notice">{message.action.failureDetail}</p>}
                   </> : <>
                     <div className="planner-chat-message-meta">
                       <span className="planner-chat-avatar" aria-hidden="true">{assistant ? '✦' : Array.from(name)[0]?.toLocaleUpperCase(locale)}</span>
@@ -355,8 +357,17 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
           </ol>
         </div>
         <div className="planner-chat-dock">
-          {awayFromLatest && <button type="button" className="planner-chat-latest" onClick={jumpToLatest}>↓ {t('latest')}</button>}
-          {sendError && <p className="planner-chat-notice" role="alert">{t.has('errors.' + sendError) ? t('errors.' + sendError) : t('errors.request_failed')}</p>}
+          {(waiting.length > 0 || awayFromLatest) && <div className="planner-chat-shortcuts">
+            {waiting.length > 0 && <button type="button" className="planner-chat-link"
+              onClick={() => document.getElementById('chat-' + waiting.at(-1)?.id)?.focus()}>
+              {t('reviewCount', { count: waiting.length })}
+            </button>}
+            {awayFromLatest && <button type="button" className="planner-chat-link" onClick={jumpToLatest}>↓ {t('latest')}</button>}
+          </div>}
+          {sendError && <p className="planner-chat-notice" role="alert">
+            {t.has('errors.' + sendError) ? t('errors.' + sendError) : t('errors.request_failed')}
+            {errorDetail && <> {errorDetail}</>}
+          </p>}
           <form className="planner-chat-compose" aria-label={t('message')} onSubmit={send}
             onDragOver={(event) => {
               if (enabled === true && !busy && event.dataTransfer.types.includes('Files')) event.preventDefault();
@@ -365,21 +376,6 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
               if (enabled !== true || busy || !event.dataTransfer.files.length) return;
               event.preventDefault(); pick(event.dataTransfer.files);
             }}>
-            <textarea id="planner-message" ref={composer} rows={2} value={draft} maxLength={4000}
-              aria-label={t('message')} placeholder={t('placeholder')}
-              onPaste={(event) => {
-                if (enabled === true && !busy && event.clipboardData.files.length) {
-                  pick(event.clipboardData.files);
-                }
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
-                  event.preventDefault();
-                  if (!busy && !chatBusy) send(event);
-                }
-              }}
-              disabled={busy}
-              onChange={(event) => updateDraft(event.target.value)} />
             {files.length > 0 && <ul className="planner-chat-drafts">
               {files.map((file, index) => <li key={index}>
                 <span title={file.name}>{file.name}</span>
@@ -387,15 +383,30 @@ export function PlannerChat({ tripId, viewer }: { tripId: string; viewer: string
                   onClick={() => setFiles((current) => current.filter((_, position) => position !== index))}>×</button>
               </li>)}
             </ul>}
-            <div className="planner-chat-composer-actions">
-              <label className="btn planner-chat-picker">
-                <span aria-hidden="true">+</span> {t('attach')}
-                <input type="file" accept={chatFileTypes.join(',')} multiple disabled={enabled !== true || busy}
+            <div className="planner-chat-composer-row">
+              <label className="planner-chat-picker" title={t('attach')}>
+                <span aria-hidden="true">+</span>
+                <input type="file" aria-label={t('attach')} accept={chatFileTypes.join(',')} multiple disabled={enabled !== true || busy}
                   onChange={(event) => { pick(event.currentTarget.files); event.currentTarget.value = ''; }} />
               </label>
-              <button className="btn btn-primary planner-chat-send" title={t('sendShortcut')}
+              <textarea id="planner-message" ref={composer} rows={1} value={draft} maxLength={4000}
+                aria-label={t('message')} placeholder={t('placeholder')}
+                onPaste={(event) => {
+                  if (enabled === true && !busy && event.clipboardData.files.length) {
+                    pick(event.clipboardData.files);
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    if (!busy && !chatBusy) send(event);
+                  }
+                }}
+                disabled={busy}
+                onChange={(event) => updateDraft(event.target.value)} />
+              <button type="submit" className="planner-chat-send" aria-label={t('send')} title={t('sendShortcut')}
                 disabled={enabled !== true || busy || chatBusy || (!draft.trim() && !files.length)}>
-                {t('send')} <span aria-hidden="true">↑</span>
+                <span aria-hidden="true">↑</span>
               </button>
             </div>
           </form>

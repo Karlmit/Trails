@@ -4,8 +4,9 @@ import { z } from 'zod';
 import { getUserFromApiRequest } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { isUuid } from '@/lib/uuid';
+import { createTimelineEntry } from '@/lib/create-timeline-entry';
 import { generatePlannerReply, plannerChatKey } from '@/lib/planner/chat-ai';
-import { chatActionSchema, prepareChatAction } from '@/lib/planner/chat-tools';
+import { addTimelineEntry, chatActionSchema, prepareChatAction, type ChatAction } from '@/lib/planner/chat-tools';
 import { plannerTools } from '@/lib/planner/tools';
 import { chatAttachmentSummary, chatMultipart } from '@/lib/planner/chat-attachments';
 
@@ -17,6 +18,16 @@ const requestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('message'), id: z.string().uuid(), text: z.string().trim().min(1).max(4000) }),
   z.object({ type: z.enum(['apply', 'dismiss']), id: z.string().uuid() }),
 ]);
+
+const toolFailure = z.object({
+  error: z.union([z.object({ message: z.string() }), z.string()]),
+});
+const createdEntry = z.object({ id: z.string().uuid() });
+
+function failureDetail(result: unknown) {
+  const error = toolFailure.safeParse(result).data?.error;
+  return typeof error === 'string' ? error : error?.message;
+}
 
 function reply(data: unknown, status = 200) {
   return Response.json(data, { status, headers: { 'Cache-Control': 'private, no-store' } });
@@ -57,8 +68,8 @@ export async function GET(request: NextRequest, context: Context) {
     hasEarlier: recent.length > 60,
     changes: watch.length ? (await prisma.plannerChatMessage.findMany({
       where: { tripId, id: { in: watch }, role: 'CHANGE' },
-      select: { id: true, status: true, author },
-    })).map(({ id, status, author }) => ({ id, status, author: author?.username ?? null })) : [],
+      select: { id: true, status: true, author, action: true },
+    })).map(({ id, status, author, action }) => ({ id, status, action, author: author?.username ?? null })) : [],
   });
 }
 
@@ -78,6 +89,9 @@ export async function POST(request: NextRequest, context: Context) {
   const access = await chatAccess(request, context);
   if (access.error) return access.error;
   const { trip, user } = access;
+  async function runAction(action: ChatAction) {
+    return plannerTools.get(action.name)!.call(user, request.nextUrl.origin, action.args);
+  }
   type Input = z.infer<typeof requestSchema>;
   let input: Input;
   let attachments: Prisma.PlannerChatAttachmentCreateWithoutMessageInput[] = [];
@@ -115,21 +129,25 @@ export async function POST(request: NextRequest, context: Context) {
       if (input.type === 'dismiss') return reply({ ok: true });
 
       let success = false;
+      let detail: string | undefined;
       try {
         const proposed = chatActionSchema.parse(message.action);
         const current = await prepareChatAction(trip.id, proposed.name, proposed.args);
         if (current && current.version === proposed.version) {
-          const tool = plannerTools.get(current.name)!;
-          const result = await tool.call(user, request.nextUrl.origin, current.args);
+          const result = await runAction(current);
           success = !result.isError;
+          if (!success) detail = failureDetail(result.structuredContent?.result);
         }
       } catch (error) {
         console.error('Could not apply a planner chat change', error instanceof Error ? error.name : 'Unknown');
       }
+      const failure = detail && message.action && !Array.isArray(message.action) && typeof message.action === 'object'
+        ? { action: { ...message.action, failureDetail: detail } as Prisma.InputJsonObject }
+        : {};
       await prisma.plannerChatMessage.update({
-        where: { id: message.id }, data: { status: success ? 'APPLIED' : 'FAILED' },
+        where: { id: message.id }, data: { status: success ? 'APPLIED' : 'FAILED', ...failure },
       });
-      return success ? reply({ ok: true }) : reply({ error: 'change_failed' }, 409);
+      return success ? reply({ ok: true }) : reply({ error: 'change_failed', detail }, 409);
     }, { timeout: 15_000 });
   }
 
@@ -153,12 +171,28 @@ export async function POST(request: NextRequest, context: Context) {
   });
   if (!submitted) return reply({ error: 'chat_busy' }, 409);
 
+  let timelineAdded = 0;
   try {
     const history = await prisma.plannerChatMessage.findMany({
-      where: { tripId: trip.id, id: { not: submitted.id }, role: { in: ['USER', 'ASSISTANT'] } },
+      where: { tripId: trip.id, id: { not: submitted.id }, OR: [
+        { role: { in: ['USER', 'ASSISTANT'] } },
+        { role: 'CHANGE', body: addTimelineEntry, status: 'APPLIED' },
+      ] },
       orderBy: [...orderBy], take: 19, include: { author, attachments: chatAttachmentSummary },
     });
-    const result = await generatePlannerReply(trip, [...history.reverse(), submitted], key, attachments);
+    const result = await generatePlannerReply(trip, [...history.reverse(), submitted], key, attachments, async (action) => {
+      const response = await createTimelineEntry(action.args.data, (entry) => ({
+        role: 'CHANGE', body: action.name, status: 'APPLIED', authorId: user.id,
+        action: { ...action, addedEntryId: entry.id } as Prisma.InputJsonObject,
+      }));
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        return { error: failureDetail(result) ?? 'The timeline entry could not be saved.' };
+      }
+      const entry = createdEntry.parse(result);
+      timelineAdded++;
+      return { applied: true, entryId: entry.id };
+    });
     const records: Prisma.PlannerChatMessageCreateManyInput[] = result.proposals.map((action) => ({
       tripId: trip.id, role: 'CHANGE', body: action.name, status: 'PENDING', action: action as Prisma.InputJsonObject,
     }));
@@ -169,10 +203,10 @@ export async function POST(request: NextRequest, context: Context) {
       }),
       prisma.plannerChatMessage.update({ where: { id: submitted.id }, data: { status: null } }),
     ]);
-    return reply({ ok: true });
+    return reply({ ok: true, timelineAdded });
   } catch (error) {
     console.error('Could not generate a planner reply', error instanceof Error ? error.message.split('\n')[0].slice(0, 120) : 'Unknown');
     await prisma.plannerChatMessage.update({ where: { id: submitted.id }, data: { status: 'FAILED' } });
-    return reply({ error: 'ai_unavailable' }, 502);
+    return reply({ error: 'ai_unavailable', timelineAdded }, 502);
   }
 }
