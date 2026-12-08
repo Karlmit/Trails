@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.trails.app.data.DocumentsRepository
 import com.trails.app.data.TimelineRepository
+import com.trails.app.data.TripRepository
 import com.trails.app.data.entity.AttachmentEntity
 import com.trails.app.data.entity.PhotoEntity
 import com.trails.app.data.entity.TimelineEntryEntity
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -28,6 +30,7 @@ data class EntryDetailUiState(
     // User-requested redesign: every leg of a Transport entry -- see
     // TransportFlights.kt's own doc comment.
     val flights: List<FlightDraft> = emptyList(),
+    val tripTimezone: String? = null,
     val attachments: List<AttachmentEntity> = emptyList(),
     val photos: List<PhotoEntity> = emptyList(),
 )
@@ -36,6 +39,7 @@ data class EntryDetailUiState(
 class EntryDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     timelineRepository: TimelineRepository,
+    tripRepository: TripRepository,
     private val documentsRepository: DocumentsRepository,
     syncScheduler: SyncScheduler,
 ) : ViewModel() {
@@ -112,11 +116,13 @@ class EntryDetailViewModel @Inject constructor(
         timelineRepository.observeEntry(entryId),
         documentsRepository.observeAttachmentsForOwner("TIMELINE_ENTRY", entryId),
         documentsRepository.observePhotosForOwner("TIMELINE_ENTRY", entryId),
-    ) { entry, attachments, photos ->
+        navTripId?.let(tripRepository::observeTrip) ?: flowOf(null),
+    ) { entry, attachments, photos, trip ->
         EntryDetailUiState(
             entry = entry,
             typeDetails = parseFlatTypeDetails(entry?.typeDetailsJson),
             flights = parseFlights(entry?.typeDetailsJson),
+            tripTimezone = trip?.timezone,
             attachments = attachments,
             photos = photos,
         )

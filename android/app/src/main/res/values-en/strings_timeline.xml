@@ -136,4 +136,18 @@
     <string name="timeline_error_remove_link_failed">Failed to remove link.</string>
     <string name="timeline_error_save_entry_failed">Failed to save entry.</string>
     <string name="timeline_error_delete_entry_failed">Failed to delete entry.</string>
+    <string name="journey_travel_time">Travel time</string>
+    <string name="journey_total_time">Total travel time</string>
+    <string name="journey_leg">Leg %1$d</string>
+    <string name="journey_connection">Connection</string>
+    <string name="journey_connection_at">Connection at %1$s</string>
+    <string name="journey_no_time">Time unavailable</string>
+    <string name="journey_duration_minutes">%1$d min</string>
+    <string name="journey_duration_hours">%1$d hr</string>
+    <string name="journey_duration_hours_minutes">%1$d hr %2$d min</string>
+    <plurals name="journey_later">
+        <item quantity="one">Next day</item>
+        <item quantity="other">%1$d days later</item>
+    </plurals>
+    <string name="journey_transfer">Transfer from %1$s to %2$s</string>
 </resources>

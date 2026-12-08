@@ -43,6 +43,7 @@ import com.trails.app.ui.components.TrailsCard
 import com.trails.app.ui.components.TrailsCardVariant
 import com.trails.app.ui.components.UrlImportDialog
 import com.trails.app.ui.theme.TrailsColors
+import com.trails.app.ui.timeline.graph.entryIcon
 import com.trails.app.ui.timeline.graph.entryTypeLabelResolved
 import com.trails.app.ui.timeline.graph.formatEntryEndpoint
 import com.trails.app.ui.timeline.graph.subtypeLabelResolved
@@ -53,7 +54,6 @@ import java.io.File
 
 private fun entryTypeEmoji(entryType: String) = when (entryType) {
     "STAY" -> "🏨"
-    "TRANSPORT" -> "🚗"
     "ACTIVITY" -> "🎟️"
     else -> "📝"
 }
@@ -98,18 +98,22 @@ fun EntryDetailScreen(
         ) {
             TrailsCard(variant = TrailsCardVariant.Standard) {
                 ScreenHeading(
-                    emoji = entryTypeEmoji(entry.entryType),
+                    emoji = if (entry.entryType == "TRANSPORT") entryIcon(entry.entryType, entry.subtype) else entryTypeEmoji(entry.entryType),
                     title = entry.title,
                     subtitle = buildString {
                         append(entryTypeLabelResolved(entry.entryType))
                         entry.subtype?.let { append(" · ${subtypeLabelResolved(it)}") }
                     },
                 )
-                Field(
-                    stringResource(R.string.timeline_field_when),
-                    formatEntryEndpoint(entry.startAt, entry.startTimezone) +
-                        (entry.endAt?.let { " → ${formatEntryEndpoint(it, entry.endTimezone)}" } ?: ""),
-                )
+                if (entry.entryType == "TRANSPORT") {
+                    TransportJourneyPanel(entry, state.flights, state.tripTimezone)
+                } else {
+                    Field(
+                        stringResource(R.string.timeline_field_when),
+                        formatEntryEndpoint(entry.startAt, entry.startTimezone) +
+                            (entry.endAt?.let { " → ${formatEntryEndpoint(it, entry.endTimezone)}" } ?: ""),
+                    )
+                }
                 if (entry.locationName != null || entry.locationAddress != null) {
                     Column {
                         Text(stringResource(R.string.timeline_field_location).uppercase(), style = MaterialTheme.typography.labelMedium, color = TrailsColors.TextSoft)
@@ -154,52 +158,6 @@ fun EntryDetailScreen(
                 }
                 state.typeDetails.forEach { (key, value) ->
                     if (value.isNotBlank()) Field(key, value)
-                }
-                // User-requested redesign: every leg -- including the
-                // first -- is one uniform Flight; a single Flight is
-                // today's exact plain behavior, so this only shows once
-                // there's a real itinerary to break down. See
-                // TransportFlights.kt's own comment.
-                if (state.flights.size > 1) {
-                    Column {
-                        Text(stringResource(R.string.timeline_field_itinerary).uppercase(), style = MaterialTheme.typography.labelMedium, color = TrailsColors.TextSoft)
-                        state.flights.forEachIndexed { index, flight ->
-                            Text(
-                                flight.flightNumber.takeIf { it.isNotBlank() }?.let { "✈ $it" }
-                                    ?: "✈ " + stringResource(R.string.timeline_flight_number_fallback, index + 1),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = TrailsColors.Text,
-                            )
-                            val details = listOfNotNull(
-                                flight.terminal.takeIf { it.isNotBlank() }?.let { stringResource(R.string.timeline_flight_terminal, it) },
-                                flight.gate.takeIf { it.isNotBlank() }?.let { stringResource(R.string.timeline_flight_gate, it) },
-                                flight.platform.takeIf { it.isNotBlank() }?.let { stringResource(R.string.timeline_flight_platform, it) },
-                                flight.seat.takeIf { it.isNotBlank() }?.let { stringResource(R.string.timeline_flight_seat, it) },
-                            ).joinToString(" · ")
-                            val departure = listOf(flight.departureLocation, formatStopoverDateTime(flight.departureAt)).filter { it.isNotBlank() }.joinToString(" ")
-                            val arrival = listOf(flight.arrivalLocation, formatStopoverDateTime(flight.arrivalAt)).filter { it.isNotBlank() }.joinToString(" ")
-                            Text(
-                                "$departure → $arrival",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TrailsColors.TextSoft,
-                            )
-                            if (details.isNotEmpty()) {
-                                Text(details, style = MaterialTheme.typography.bodyMedium, color = TrailsColors.TextSoft)
-                            }
-                            if (index < state.flights.lastIndex) {
-                                Text(
-                                    stopoverGapLabel(
-                                        flight,
-                                        state.flights[index + 1],
-                                        stringResource(R.string.timeline_stopover_at),
-                                        stringResource(R.string.timeline_stopover),
-                                    ),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TrailsColors.TextSoft,
-                                )
-                            }
-                        }
-                    }
                 }
                 entry.notes?.let { Field(stringResource(R.string.timeline_field_notes), it) }
                 entry.postTripNotes?.let { Field(stringResource(R.string.timeline_field_post_trip_notes), it) }

@@ -136,4 +136,18 @@
     <string name="timeline_error_remove_link_failed">Det gick inte att ta bort länken.</string>
     <string name="timeline_error_save_entry_failed">Det gick inte att spara posten.</string>
     <string name="timeline_error_delete_entry_failed">Det gick inte att ta bort posten.</string>
+    <string name="journey_travel_time">Restid</string>
+    <string name="journey_total_time">Total restid</string>
+    <string name="journey_leg">Sträcka %1$d</string>
+    <string name="journey_connection">Byte</string>
+    <string name="journey_connection_at">Byte vid %1$s</string>
+    <string name="journey_no_time">Tid saknas</string>
+    <string name="journey_duration_minutes">%1$d min</string>
+    <string name="journey_duration_hours">%1$d tim</string>
+    <string name="journey_duration_hours_minutes">%1$d tim %2$d min</string>
+    <plurals name="journey_later">
+        <item quantity="one">Nästa dag</item>
+        <item quantity="other">%1$d dagar senare</item>
+    </plurals>
+    <string name="journey_transfer">Transfer från %1$s till %2$s</string>
 </resources>
